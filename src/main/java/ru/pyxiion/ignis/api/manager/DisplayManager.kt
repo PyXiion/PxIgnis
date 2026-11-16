@@ -118,6 +118,9 @@ class DisplayHandle internal constructor(
     internal var needsViewerCheck = true
     internal var dieWithHost = false
 
+    /** Bound props (`text`); ended by [remove]. */
+    internal val reactive = ru.pyxiion.ignis.api.util.Reactive("display")
+
     var onClick: LuaFunction? = null
     var onAttack: LuaFunction? = null
 
@@ -220,6 +223,7 @@ class DisplayHandle internal constructor(
         if (!valid) return
         detachInternal(notify = false)
         valid = false
+        reactive.clear()
         val packet = ClientboundRemoveEntitiesPacket(id)
         // every client that was sent the spawn and is still connected, wherever it is now
         for (p in viewers.live(::resolveLive)) p.connection?.send(packet)

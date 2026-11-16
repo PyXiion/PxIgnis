@@ -1,6 +1,6 @@
 ---@meta
 
--- `require "core:ref"`: local reactive values. See /libraries/ref.
+-- `require "core:ref"`: local reactive values. See /libraries/ref; bindings: /libraries/ref#binding-to-sidebars-holograms-and-more.
 
 ---@class Ref<T>
 local Ref = {}
@@ -28,6 +28,35 @@ function Ref:set(v) end
 ---@param self Ref<T>
 ---@param fn fun(old: T): T
 function Ref:update(fn) end
+
+---Adds `n` (default 1) to a number ref.
+---@param self Ref<number>
+---@param n? number
+function Ref:inc(n) end
+
+---Subtracts `n` (default 1) from a number ref.
+---@param self Ref<number>
+---@param n? number
+function Ref:dec(n) end
+
+---Multiplies a number ref by `n`.
+---@param self Ref<number>
+---@param n number
+function Ref:mul(n) end
+
+---Divides a number ref by `n`.
+---@param self Ref<number>
+---@param n number
+function Ref:div(n) end
+
+---Appends `s` to a string ref.
+---@param self Ref<string>
+---@param s string|number
+function Ref:append(s) end
+
+---Flips a boolean ref.
+---@param self Ref<boolean>
+function Ref:toggle() end
 
 ---Runs `fn(new, old)` after each change (not on registration). Returns a disconnect function.
 ---@generic T

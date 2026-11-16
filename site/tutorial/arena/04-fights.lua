@@ -1,5 +1,6 @@
 -- config/ignis/arena.lua: a last-player-standing PvP arena.
 local async = require "async"
+local ref = require "core:ref"
 
 local ADMIN = "arena.admin"
 local MIN_PLAYERS = 2
@@ -35,10 +36,10 @@ end
 
 -- Game state. It lives only in memory: a reload starts from scratch.
 local game = {
-    phase = "waiting", -- waiting -> countdown -> playing -> ending
+    phase = ref.new("waiting"), -- waiting -> countdown -> playing -> ending
     players = {},      -- uuid -> Player: everyone who joined
     alive = {},        -- uuid -> true: still fighting (playing phase only)
-    timer = 0,         -- seconds left in the current phase
+    timer = ref.new(0), -- seconds left in the current phase
 }
 
 local function tell(text)
@@ -50,7 +51,7 @@ end
 -- ── Rounds ─────────────────────────────────────────────────────────────────
 
 local function finish(winner)
-    game.phase = "ending"
+    game.phase:set("ending")
 
     if winner then
         for _, player in pairs(game.players) do
@@ -75,12 +76,12 @@ local function finish(winner)
             teleport(player, config.lobby)
         end
         game.alive = {}
-        game.phase = "waiting"
+        game.phase:set("waiting")
     end)
 end
 
 local function checkWinner()
-    if game.phase ~= "playing" then return end
+    if game.phase:get() ~= "playing" then return end
     local left = count(game.alive)
     if left == 1 then
         finish(game.players[next(game.alive)])
@@ -102,8 +103,8 @@ local function eliminate(player, killer)
 end
 
 local function startRound()
-    game.phase = "playing"
-    game.timer = ROUND_TIME
+    game.phase:set("playing")
+    game.timer:set(ROUND_TIME)
     game.alive = {}
 
     local i = 0
@@ -120,26 +121,26 @@ end
 
 -- Runs once per second and moves the game from phase to phase.
 local function tick()
-    if game.phase == "waiting" then
+    if game.phase:get() == "waiting" then
         if count(game.players) >= MIN_PLAYERS then
-            game.phase = "countdown"
-            game.timer = COUNTDOWN
+            game.phase:set("countdown")
+            game.timer:set(COUNTDOWN)
         end
-    elseif game.phase == "countdown" then
+    elseif game.phase:get() == "countdown" then
         if count(game.players) < MIN_PLAYERS then
-            game.phase = "waiting"
+            game.phase:set("waiting")
             tell("§eNot enough players, the countdown stopped.")
         else
-            game.timer = game.timer - 1
-            if game.timer <= 0 then
+            game.timer:dec()
+            if game.timer:get() <= 0 then
                 startRound()
-            elseif game.timer <= 3 then
-                tell("§e" .. game.timer .. "...")
+            elseif game.timer:get() <= 3 then
+                tell("§e" .. game.timer:get() .. "...")
             end
         end
-    elseif game.phase == "playing" then
-        game.timer = game.timer - 1
-        if game.timer <= 0 then finish(nil) end
+    elseif game.phase:get() == "playing" then
+        game.timer:dec()
+        if game.timer:get() <= 0 then finish(nil) end
     end
 end
 
@@ -152,7 +153,7 @@ local function join(player)
         player:sendMessage("§cThe arena is not set up yet.")
     elseif game.players[player.uuid] then
         player:sendMessage("§eYou have already joined.")
-    elseif game.phase == "playing" or game.phase == "ending" then
+    elseif game.phase:get() == "playing" or game.phase:get() == "ending" then
         player:sendMessage("§eA round is in progress, try again in a moment.")
     else
         game.players[player.uuid] = player
@@ -184,7 +185,7 @@ mc.on("entity.death", function(e)
     e:cancel()
     player.health = player.maxHealth
     player.fireTicks = 0
-    if game.phase == "playing" then
+    if game.phase:get() == "playing" then
         eliminate(player, e.attacker and game.players[e.attacker.uuid])
     end
 end, { priority = "high" })
@@ -225,7 +226,7 @@ local function buildRegion()
 
     -- Walking (or being knocked) out of the arena counts as losing.
     region:on("leave", function(e)
-        if e.player and game.phase == "playing" and game.alive[e.player.uuid] then
+        if e.player and game.phase:get() == "playing" and game.alive[e.player.uuid] then
             e.player:sendMessage("§cYou left the arena!")
             eliminate(e.player, nil)
         end
@@ -234,7 +235,7 @@ local function buildRegion()
     -- Nobody else walks in during a round.
     region:on("enter", function(e)
         local player = e.player
-        if player and game.phase == "playing" and not game.alive[player.uuid]
+        if player and game.phase:get() == "playing" and not game.alive[player.uuid]
             and not player:hasPermission(ADMIN) then
             teleport(player, config.lobby)
             player:sendMessage("§eA round is in progress.")
@@ -257,24 +258,26 @@ local function corner(ctx, key)
     ctx.player:sendMessage("Corner " .. key .. " set" .. ready)
 end
 
-register("arena pos1", function(ctx) corner(ctx, "pos1") end, ADMIN)
-register("arena pos2", function(ctx) corner(ctx, "pos2") end, ADMIN)
+local arena = register { "arena" }
 
-register("arena addspawn", function(ctx)
+arena:sub { "pos1", permission = ADMIN, run = function(ctx) corner(ctx, "pos1") end }
+arena:sub { "pos2", permission = ADMIN, run = function(ctx) corner(ctx, "pos2") end }
+
+arena:sub { "addspawn", permission = ADMIN, run = function(ctx)
     local spawns = config.spawns
     spawns[#spawns + 1] = here(ctx.player)
     ctx.player:sendMessage("Spawn point #" .. #spawns .. " added.")
-end, ADMIN)
+end }
 
-register("arena clearspawns", function(ctx)
+arena:sub { "clearspawns", permission = ADMIN, run = function(ctx)
     config.spawns = {}
     ctx.player:sendMessage("All spawn points removed.")
-end, ADMIN)
+end }
 
-register("arena setlobby", function(ctx)
+arena:sub { "setlobby", permission = ADMIN, run = function(ctx)
     config.lobby = here(ctx.player)
     ctx.player:sendMessage("Lobby set.")
-end, ADMIN)
+end }
 
-register("arena join", function(ctx) join(ctx.player) end)
-register("arena leave", function(ctx) leave(ctx.player) end)
+arena:sub { "join", run = function(ctx) join(ctx.player) end }
+arena:sub { "leave", run = function(ctx) leave(ctx.player) end }

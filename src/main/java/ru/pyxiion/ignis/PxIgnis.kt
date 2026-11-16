@@ -24,7 +24,9 @@ import ru.pyxiion.ignis.api.manager.DisplayManager
 import ru.pyxiion.ignis.api.manager.HologramManager
 import ru.pyxiion.ignis.api.manager.MobAIManager
 import ru.pyxiion.ignis.api.manager.RegionManager
+import ru.pyxiion.ignis.api.manager.ActionBarManager
 import ru.pyxiion.ignis.api.manager.SidebarManager
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.commands.IgnisCommand
 import ru.pyxiion.ignis.events.GameEvents
 import ru.pyxiion.ignis.runtime.EditorSupport
@@ -115,6 +117,7 @@ class PxIgnis : ModInitializer {
                 stage("tick event") { rt.eventManager.fire("tick") }
                 stage("event bus") { rt.eventManager.tick() }
                 stage("regions") { RegionManager.tick() }
+                stage("bindings") { Reactive.sweep(); ActionBarManager.tick(server) }
                 if (server.tickCount % AUTOSAVE_TICKS == 0) stage("autosave") { rt.storage.saveAll() }
             }
             // Last: display changes made by this tick's scripts go out in this tick's batch.
@@ -156,6 +159,8 @@ class PxIgnis : ModInitializer {
             GameEvents.leave(handler.player)
             rt.storage.removePlayerData(handler.player.uuid.toString())
             SidebarManager.removeForPlayer(handler.player)
+            Reactive.release(handler.player.uuid)
+            ActionBarManager.clear(handler.player.uuid)
             BossBarManager.onPlayerLeft(handler.player)
         })
 

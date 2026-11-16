@@ -1,10 +1,14 @@
 package ru.pyxiion.ignis
 
+import ru.pyxiion.ignis.api.RefLib
+import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.lib.jse.JsePlatform
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** `core:ui3d` against a fake `world:display`, `mc` scheduler and players: layout, ray mapping, hit-test, bindings. */
 class Ui3dLuaTest {
@@ -16,12 +20,13 @@ class Ui3dLuaTest {
     fun setup() {
         run(
             """
-            mc = { tasks = {}, n = 0, now = 0, players = {} }
+            mc = { tasks = {}, n = 0, now = 0, players = {}, handlers = {}, ons = 0 }
             function mc.schedule(d, cb) mc.n = mc.n + 1; mc.tasks[mc.n] = { at = mc.now + d, cb = cb }; return mc.n end
             function mc.scheduleRepeating(d, i, cb)
                 mc.n = mc.n + 1; mc.tasks[mc.n] = { at = mc.now + d, every = i, cb = cb }; return mc.n
             end
             function mc.cancelTask(id) if mc.tasks[id] then mc.tasks[id].dead = true end end
+            function mc.on(name, fn) mc.ons = mc.ons + 1; mc.handlers[name] = fn; return mc.ons end
             function tick(n)
                 for _ = 1, n or 1 do
                     mc.now = mc.now + 1
@@ -79,14 +84,33 @@ class Ui3dLuaTest {
             function player(x, y, z, dx, dy, dz)
                 return { uuid = "p" .. x, playSound = function(self, id, volume, pitch) sounds[#sounds + 1] = { who = self.uuid, id = id, volume = volume, pitch = pitch } end, eyePos = { x = x, y = y, z = z }, dir = { x = dx, y = dy, z = dz }, pos = { x = x, y = y - 1.6, z = z } }
             end
+            -- the held-slot handler the ui3d module registered, fed a fake event; true when it cancelled the change
+            function wheel(from, to, pl)
+                local e = { player = pl, from = from, to = to, cancelled = false }
+                function e:cancel() self.cancelled = true end
+                mc.handlers["player.held_slot"](e)
+                return e.cancelled
+            end
+            -- points the view ray of `pl` at the middle of widget `id` of panel `p` (a south-facing panel at z = 0)
+            function aimAt(p, id, pl)
+                local f = (p.perPlayer and p.instances[pl.uuid] or p.instances.shared).frame
+                local r = p:get(id, pl).rect
+                pl.eyePos = { x = r.x + r.w / 2 - f.w / 2, y = 64 + f.h / 2 - (r.y + r.h / 2), z = 3 }
+            end
             """.trimIndent()
         )
-        val mods = mapOf("core:ref" to "/ref.lua", "core:display" to "/display.lua")
+        val mods = mapOf("core:display" to "/display.lua", "core:format" to "/format.lua")
         val loaded = LuaValue.tableOf()
         state.globals.set("package_loaded", loaded)
-        for ((name, res) in mods) loaded.set(name, state.load(resource(res), res.drop(1)).call())
+        loaded.set("core:ref", RefLib { what, text -> throw AssertionError("$what: $text") }.module)
         run("function require(n) return package_loaded[n] end")
-        loaded.set("core:ui3d", state.load(resource("/ui3d.lua"), "ui3d.lua").call())
+        for ((name, res) in mods) loaded.set(name, state.load(resource(res), res.drop(1)).call())
+        // the ui3d parts and the public module, through the registry scripts use, in dependency order
+        val vfs = Vfs(emptyList())
+        for (name in listOf("ui3d.scroll", "ui3d.geometry", "ui3d.theme", "ui3d.widgets", "ui3d.nodes", "ui3d.dsl", "ui3d.panel", "ui3d")) {
+            val m = vfs.resolveCore(name)!!
+            loaded.set("core:$name", state.load(String(m.content, Charsets.UTF_8), m.sourceName).call())
+        }
         run("ref, ui = package_loaded['core:ref'], package_loaded['core:ui3d']")
     }
 
@@ -208,6 +232,74 @@ class Ui3dLuaTest {
         )
     }
 
+    @Test
+    fun `style binds like other props, a name, a Ref or a function picks the theme style`() {
+        run(
+            """
+            local skin, tint = ref.new("gold"), ref.new("danger")
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 3, world = world,
+                    theme = { gold = { bg = 0xFFCC9900, fg = 0xFF000000 } } } {
+                ui.row { gap = 0.1,
+                    ui.button { id = "a", "A", style = skin },
+                    ui.button { id = "b", "B", style = function() return tint:get() end },
+                    ui.button { id = "c", "C" },
+                },
+            }
+            eq(p:get("a").p.style, "gold"); eq(p:get("b").p.style, "danger")
+            eq(withBackground(0xFFCC9900), 1, "a Ref names the style")
+            eq(withBackground(0xFF8B2020), 1, "a function names the style")
+            eq(withBackground(0xFF3A3A3A), 1, "no style: the kind's style")
+            skin:set("danger")
+            eq(withBackground(0xFF8B2020), 2, "the Ref change restyles a")
+            tint:set("gold")
+            eq(withBackground(0xFFCC9900), 1, "the function change restyles b")
+            eq(withBackground(0xFF8B2020), 1)
+            p:get("c"):set { style = "gold" }
+            eq(withBackground(0xFFCC9900), 2, "set restyles c")
+            p:remove()
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `an unknown style name is a script error when it binds or is set`() {
+        run(
+            """
+            local function panelWith(style)
+                return ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                    ui.button { id = "a", "A", style = style },
+                }
+            end
+            local ok, err = pcall(panelWith, "nope")
+            assert(not ok and err == "ui3d: unknown style 'nope'", tostring(err))
+            ok, err = pcall(panelWith, "icons")
+            assert(not ok and err == "ui3d: unknown style 'icons'", "the icon table is not a style: " .. tostring(err))
+            local p = panelWith(nil)
+            ok, err = pcall(function() p:get("a"):set { style = "nope" } end)
+            assert(not ok and err == "ui3d: unknown style 'nope'", tostring(err))
+            eq(p:get("a").p.style, nil, "a rejected change keeps the style")
+            p:remove()
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a Ref that becomes an unknown style is reported and the widget keeps its style`() {
+        run(
+            """
+            skin = ref.new("gold")
+            p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world,
+                    theme = { gold = { bg = 0xFFCC9900, fg = 0xFF000000 } } } {
+                ui.button { id = "a", "A", style = skin },
+            }
+            """.trimIndent()
+        )
+        // setup's RefLib reports a failed watcher by throwing
+        val e = assertFailsWith<AssertionError> { run("skin:set('nope')") }
+        assertTrue(e.message!!.contains("ui3d: unknown style 'nope'"), e.message)
+        run("eq(p:get('a').p.style, 'gold', 'a rejected change keeps the style')")
+    }
+
     private val demo = """
         local score = ref.new(0)
         local clicks, last = 0, nil
@@ -305,7 +397,7 @@ class Ui3dLuaTest {
                 ui.col {
                     ui.text { id = "static", "hello" },
                     ui.show(flag, ui.button { id = "extra", "X" }),
-                    ui.each(list, function(item, i) return ui.text { id = "item" .. i, item } end),
+                    ui.each(list, function(item) return item end, function(item, i) return ui.text { id = "item" .. i, item } end),
                 },
             }
             local static = p:get("static")
@@ -325,6 +417,229 @@ class Ui3dLuaTest {
             eq(liveCores(), before - 1, "only the static label and the shield remain next to the removed ones")
             p:remove()
             eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `each keeps the node of a key that stays, removes a key that left and follows the list order`() {
+        run(
+            """
+            local list = ref.new({ "a", "b", "c" })
+            local built = {}
+            local function labelled(s)
+                local n = 0
+                for _, k in ipairs(cores) do
+                    if k.valid and type(k.props.text) == "table" and k.props.text.text == s then n = n + 1 end
+                end
+                return n
+            end
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.col { gap = 0.1,
+                    ui.each(list, function(item) return item end, function(item)
+                        built[item] = (built[item] or 0) + 1
+                        return ui.text { id = "t" .. item, item }
+                    end),
+                },
+            }
+            local a, b, c = p:get("ta"), p:get("tb"), p:get("tc")
+            eq(labelled("b"), 1)
+            list:set({ "c", "a", "d" })
+            eq(p:get("ta"), a, "a stays: the same node")
+            eq(p:get("tc"), c, "c stays: the same node")
+            eq(p:get("tb"), nil, "b left")
+            eq(labelled("b"), 0, "the display of b is removed")
+            eq(labelled("d"), 1, "d is drawn")
+            eq(built.a, 1); eq(built.b, 1); eq(built.d, 1, "fn runs once per key")
+            assert(c.rect.y < a.rect.y and a.rect.y < p:get("td").rect.y, "children follow the list order")
+            list:set({})
+            eq(labelled("a"), 0); eq(labelled("c"), 0)
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a hovered button keeps its hover look when ui each moves it`() {
+        run(
+            """
+            local list = ref.new({ "a", "b", "c" })
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.col { gap = 0.1,
+                    ui.each(list, function(item) return item end, function(item)
+                        return ui.button { id = "b" .. item, item }
+                    end),
+                },
+            }
+            viewer = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = viewer
+            -- look at the middle of a widget's rectangle
+            local function aim(node)
+                local f, r = p.instances.shared.frame, node.rect
+                viewer.eyePos = { x = r.x + r.w / 2 - f.w / 2, y = 64 + f.h / 2 - (r.y + r.h / 2), z = 3 }
+            end
+            local a = p:get("ba")
+            aim(a); tick(1)
+            eq(withBackground(0xFF565656), 1, "a is hovered")
+            list:set({ "c", "a", "b" })
+            eq(p:get("ba"), a, "a stays: the same node")
+            eq(p.instances.shared.shown["p0"], a, "the viewer still hovers a")
+            eq(withBackground(0xFF565656), 1, "a keeps its hover look at its new place")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `each rejects duplicate keys and the two-argument form`() {
+        run(
+            """
+            local ok, err = pcall(function()
+                ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                    ui.each({ "a", "b" }, function() return "k" end, function(item) return ui.text(item) end),
+                }
+            end)
+            assert(not ok and err == "ui3d: duplicate key 'k' in ui.each", tostring(err))
+            ok, err = pcall(ui.each, { "a" }, function(item) return ui.text(item) end)
+            assert(not ok and err:find("takes a key function and a builder", 1, true), tostring(err))
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a style without fg draws in the text colour instead of failing`() {
+        run(
+            """
+            local th = ui.theme({ gold = { bg = 0xFFCC9900 } })
+            eq(ui.resolveStyle(th, "gold", nil).fg, 0xFFFFFFFF, "fg falls back to white")
+            eq(ui.resolveStyle(th, "gold", "hover").fg, 0xFFFFFFFF)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 3, world = world, theme = { gold = { bg = 0xFFCC9900 } } } {
+                ui.row { gap = 0.1,
+                    ui.button { "A", style = "gold" },
+                    ui.text { "T", style = "gold" },
+                },
+            }
+            eq(withBackground(0xFFCC9900), 1, "the button draws its background")
+            local color
+            for _, k in ipairs(cores) do
+                if k.valid and type(k.props.text) == "table" and k.props.text.text == "A" then color = k.props.text.color end
+            end
+            eq(color, "#ffffff", "the label takes the text colour")
+            p:remove()
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a panel whose build fails leaves no display behind`() {
+        run(
+            """
+            local before = liveCores()
+            local ok, err = pcall(function()
+                ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                    ui.button { "x", style = "nope" },
+                }
+            end)
+            assert(not ok and err == "ui3d: unknown style 'nope'", tostring(err))
+            eq(liveCores(), before, "a build that binds a bad style removes its shield")
+
+            ok = pcall(function()
+                ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                    ui.col { ui.text "a", ui.icon "nope" },
+                }
+            end)
+            assert(not ok)
+            eq(liveCores(), before, "a build that fails while rendering removes what it drew")
+
+            mc.players[1] = player(0, 64, 3, 0, 0, -1)
+            mc.players[2] = player(5, 64, 5, 0, 0, -1)
+            ok = pcall(function()
+                ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } (function(pl)
+                    if pl.uuid == "p5" then error("no tree", 0) end
+                    return ui.text("hi")
+                end)
+            end)
+            assert(not ok)
+            eq(liveCores(), before, "the instance of the first player is removed too")
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `composition recipes forward props so Refs stay bound and unpack children last`() {
+        run(
+            """
+            -- recipe 1: the wrapper forwards the props table; the panel binds the Refs and functions in it
+            local function dangerButton(props)
+                local p = {}
+                for k, v in pairs(props) do p[k] = v end
+                p.style = p.style or "danger"
+                return ui.button(p)
+            end
+            -- recipe 2: numeric entries are the children; table.unpack comes last, so every value expands
+            local function card(props)
+                return ui.col { pad = 0.1, gap = 0.05, table.unpack(props) }
+            end
+            -- anywhere else a call keeps only its first value
+            eq(#{ table.unpack({ 1, 2, 3 }), 4 }, 2)
+            eq(#{ 4, table.unpack({ 1, 2, 3 }) }, 4)
+
+            local locked = ref.new(true)
+            local clicks = 0
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 3, world = world } {
+                card {
+                    ui.text { id = "title", "Shop" },
+                    dangerButton { id = "buy", "Buy", disabled = locked, onClick = function() clicks = clicks + 1 end },
+                    dangerButton { id = "exit", "Exit", style = "button" },
+                    dangerButton { id = "more", "More", disabled = function() return not locked:get() end },
+                },
+            }
+            local buy = p:get("buy")
+            eq(buy.p.style, "danger", "the wrapper's default style")
+            eq(p:get("exit").p.style, "button", "an explicit style wins")
+            eq(buy.p.disabled, true, "a Ref is bound through the wrapper")
+            assert(buy.handlers.click, "onClick is forwarded")
+            eq(p:get("more").p.disabled, false, "a function is bound through the wrapper")
+            locked:set(false)
+            eq(buy.p.disabled, false, "the Ref moves the forwarded prop")
+            eq(p:get("more").p.disabled, true, "the function follows its Ref")
+            eq(#buy.parent.children, 4, "the card holds all four children")
+            eq(buy.parent.kind, "col")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `text and button take core format templates`() {
+        run(
+            """
+            local hp, ready = ref.new(5), ref.new(false)
+            local theme = { icons = { coin = { glyph = "C", font = "a:b" } } }
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 4, world = world, theme = theme } {
+                ui.col {
+                    ui.text { id = "a", "HP {hp}/{max}", args = { hp = hp, max = 20 } },
+                    ui.text("{{literal}} {n}", { n = 1 }),
+                    ui.button { id = "b", "Ready: {ready}", args = { ready = ready }, onClick = function() end },
+                    ui.text { id = "c", "Price ", ui.icon "coin", " {n}", args = { n = hp } },
+                    ui.text { id = "d", "plain" },
+                },
+            }
+            eq(p:get("a").p.text, "HP 5/20")
+            eq(p:get("b").p.text, "Ready: false")
+            hp:set(7); ready:set(true)
+            eq(p:get("a").p.text, "HP 7/20")
+            eq(p:get("b").p.text, "Ready: true")
+            eq(p:get("c").p.parts[3], " 7")
+            eq(p:get("d").p.text, "plain")
+            assert(not pcall(ui.text, "x", 5), "args must be a table")
+            local a = p:get("a")
+            p:remove()
+            hp:set(1)
+            eq(a.p.text, "HP 7/20", "removed panels stop following")
             """.trimIndent()
         )
     }
@@ -362,6 +677,34 @@ class Ui3dLuaTest {
             eq(liveCores(), before, "leaving player's displays removed")
             q:remove()
             eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `toggle click plays its press sound and shows no press look`() {
+        run(
+            """
+            eq(ui.resolveStyle(ui.theme(), "toggle", "press").scale, nil, "toggle has no press state")
+            local on = ref.new(false)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 1, world = world } {
+                ui.toggle { id = "t", value = on },
+            }
+            local viewer = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = viewer
+            tick(1)
+            local track
+            for _, k in ipairs(cores) do if k.valid and k.props.background == 0xFF555555 then track = k end end
+            assert(track, "track of the off toggle")
+            local hovered = track.props.transform.s.x
+            shield().click(viewer, "main")
+            eq(on:get(), true)
+            eq(#sounds, 1, "one press sound")
+            eq(sounds[1].id, "minecraft:ui.button.click"); near(sounds[1].pitch, 1.2)
+            eq(track.props.transform.s.x, hovered, "the hover size stays, no press size")
+            tick(4)
+            eq(track.props.transform.s.x, hovered, "still no press size")
+            p:remove()
             """.trimIndent()
         )
     }
@@ -471,51 +814,32 @@ class Ui3dLuaTest {
     """.trimIndent() + "\n"
 
     @Test
-    fun `hover mode shared restyles the widget for everyone, viewer mode uses overlays, widgets override the panel`() {
+    fun `hover is per viewer on a shared panel, widgets stay idle and each player sees their own overlay`() {
         run(
             twoButtons + """
-            -- shared: both buttons take the hover look, no overlay exists
-            local p = build({ hover = "shared" }, { "A", grow = true }, { "B", grow = true })
-            tick(1)
-            eq(withBackground(0xFF565656), 2, "both hovered on the widgets themselves")
-            eq(overlays(), 0)
-            p:remove()
-
-            -- viewer (the default): the widgets stay idle, each player sees their own overlay
-            p = build({}, { "A", grow = true }, { "B", grow = true })
+            local p = build({}, { "A", grow = true }, { "B", grow = true })
             tick(1)
             eq(withBackground(0xFF3A3A3A), 2, "widgets idle")
             eq(overlaysOf("p-0.8"), 2); eq(overlaysOf("p0.8"), 2)
             p:remove()
-
-            -- per-widget override: B is shared inside a viewer panel, A is viewer inside a shared panel
-            p = build({}, { "A", grow = true }, { "B", grow = true, hover = "shared" })
-            tick(1)
-            eq(overlaysOf("p-0.8"), 2, "A uses an overlay"); eq(overlaysOf("p0.8"), 0, "B does not")
-            eq(withBackground(0xFF565656), 2, "overlay of A plus B itself")
-            p:remove()
-            p = build({ hover = "shared" }, { "A", grow = true, hover = "viewer" }, { "B", grow = true })
-            tick(1)
-            eq(overlaysOf("p-0.8"), 2); eq(overlaysOf("p0.8"), 0)
-            p:remove()
-            local ok = pcall(ui.panel, { at = { x = 0, y = 0, z = 0 }, hover = "both" })
-            assert(not ok, "bad mode rejected")
+            eq(liveCores(), 0)
             """.trimIndent()
         )
     }
 
     @Test
-    fun `press mode viewer shows the press look only to the clicker, shared presses the widget`() {
+    fun `press look shows only to the clicker, the widget itself stays idle`() {
         run(
             twoButtons + """
             local clicks = 0
             local function count() clicks = clicks + 1 end
-            -- viewer: v1 presses A, v2 does not see it
+            -- v1 presses A, v2 does not see it
             local p = build({}, { "A", grow = true, onClick = count }, { "B", grow = true, onClick = count })
             tick(1)
             shield().click(v1, "main")
             eq(clicks, 1)
             eq(withBackground(0xFF262626), 1, "one press overlay")
+            eq(withBackground(0xFF3A3A3A), 2, "both widgets stay idle")
             local pressOverlayShown = 0
             for _, k in ipairs(cores) do
                 if k.valid and k.props.background == 0xFF262626 and k.shownTo["p-0.8"] and not k.shownTo["p0.8"] then
@@ -525,28 +849,6 @@ class Ui3dLuaTest {
             eq(pressOverlayShown, 1, "only the clicker sees it")
             tick(4)
             eq(withBackground(0xFF262626), 0, "released")
-            p:remove()
-
-            -- shared: the widget itself is pressed
-            p = build({ press = "shared" }, { "A", grow = true, onClick = count }, { "B", grow = true, onClick = count })
-            local before = overlays()
-            shield().click(v1, "main")
-            eq(withBackground(0xFF262626), 1, "button pressed for everyone")
-            eq(overlays(), before, "no press overlay")
-            tick(4)
-            eq(withBackground(0xFF262626), 0)
-            p:remove()
-
-            -- per-widget override
-            p = build({}, { "A", grow = true, onClick = count, press = "shared" }, { "B", grow = true, onClick = count })
-            before = overlays()
-            shield().click(v1, "main")
-            eq(withBackground(0xFF262626), 1, "A presses itself inside a viewer panel")
-            eq(overlays(), before)
-            tick(4)
-            shield().click(v2, "main")
-            eq(withBackground(0xFF262626), 1, "B uses an overlay")
-            assert(overlays() > before)
             p:remove()
             eq(liveCores(), 0, "everything removed")
             """.trimIndent()
@@ -624,14 +926,14 @@ class Ui3dLuaTest {
     }
 
     @Test
-    fun `button sounds follow the press and hover modes, disabled widgets stay silent unless configured`() {
+    fun `button sounds play to the player, disabled widgets stay silent unless configured`() {
         run(
             twoButtons + """
             local th = ui.theme({ button = { sound = { hover = "test:tick", disabled = "test:deny" } } })
             eq(th.button.sound.press, "minecraft:ui.button.click", "theme merges sound fields")
             eq(th.button.sound.volume, 0.6)
 
-            -- default theme: press clicks, hover is silent. viewer: only the clicker hears it
+            -- default theme: press clicks, hover is silent; the sound goes to the clicker only
             local p = build({}, { "A", grow = true }, { "B", grow = true })
             tick(1)
             eq(#sounds, 0, "hover is silent by default")
@@ -640,28 +942,13 @@ class Ui3dLuaTest {
             near(sounds[1].volume, 0.6)
             p:remove()
 
-            -- shared press: played at the widget for nearby players
-            sounds = {}
-            p = build({ press = "shared" }, { "A", grow = true }, { "B", grow = true })
-            shield().click(v1, "main")
-            eq(#sounds, 1); eq(sounds[1].who, "world")
-            near(sounds[1].pos.z, 0); near(sounds[1].pos.y, 64, "widget centre height")
-            assert(sounds[1].pos.x < 0, "at widget A, the left one")
-            p:remove()
-
-            -- hover sound (theme): viewer mode plays per player once per hover, shared plays once for the widget
+            -- hover sound (theme): each player hears their own hover once
             sounds = {}
             p = build({ theme = { button = { sound = { hover = "test:tick" } } } }, { "A", grow = true }, { "B", grow = true })
             tick(3)
             eq(#sounds, 2, "each viewer hears their own hover once")
             local who = { sounds[1].who, sounds[2].who }; table.sort(who)
             eq(who[1], "p-0.8"); eq(who[2], "p0.8"); eq(sounds[1].id, "test:tick")
-            p:remove()
-            sounds = {}
-            p = build({ hover = "shared", theme = { button = { sound = { hover = "test:tick" } } } }, { "A", grow = true }, { "A2", grow = true })
-            mc.players[2] = player(-0.7, 64, 3, 0, 0, -1)
-            tick(3)
-            eq(#sounds, 1, "one sound for the widget"); eq(sounds[1].who, "world")
             p:remove()
 
             -- disabled: silent by default, `sound.disabled` plays a deny sound; no hover sound either
@@ -713,9 +1000,18 @@ class Ui3dLuaTest {
             eq(ui.resolveIcon({ item = "x:y" }, th).item, "x:y", "no name: unchanged")
             assert(not pcall(ui.resolveIcon, { name = "nope" }, th), "unknown icon")
 
-            local d = ui.icon "minecraft:diamond"; eq(d.item, "minecraft:diamond"); eq(d.name, nil)
-            d = ui.icon "coin"; eq(d.name, "coin"); eq(d.item, nil)
+            local d = ui.icon "coin"; eq(d.name, "coin"); eq(d.item, nil)
+            d = ui.icon { "coin", size = 0.3 }; eq(d.name, "coin"); eq(d.size, 0.3)
             d = ui.icon { glyph = "G", size = 0.3 }; eq(d.kind, "icon"); eq(d.size, 0.3)
+            -- a positional string is a theme name, never an item id
+            assert(not pcall(ui.resolveIcon, ui.icon "minecraft:diamond", th), "an item id is not a theme icon")
+            d = ui.item "minecraft:diamond"; eq(d.kind, "icon"); eq(d.item, "minecraft:diamond"); eq(d.name, nil)
+            d = ui.item { "minecraft:diamond", model = true, size = 0.3 }
+            eq(d.item, "minecraft:diamond"); eq(d.model, true); eq(d.size, 0.3)
+            d = ui.head "Steve"; eq(d.kind, "icon"); eq(d.head, "Steve")
+            d = ui.head { "Steve", hat = false }; eq(d.head, "Steve"); eq(d.hat, false)
+            local who = { name = "N", id = { 1, 2, 3, 4 } }
+            eq(ui.head(who).head, who, "a profile table is the head itself")
             """.trimIndent()
         )
     }
@@ -772,6 +1068,354 @@ class Ui3dLuaTest {
             local item
             for _, k in ipairs(cores) do if k.kind == "item" then item = k end end
             assert(item and item.props.mode == "gui", "model icon is an item display")
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `scroll helpers - wheel steps wrap at 0 and 8, jumps are not steps, clamp, window and scrollbar parts`() {
+        run(
+            """
+            local s = package_loaded['core:ui3d.scroll']
+            eq(s.slotDelta(0, 1), 1); eq(s.slotDelta(1, 0), -1)
+            eq(s.slotDelta(8, 0), 1, "8 to 0 is one step on"); eq(s.slotDelta(0, 8), -1, "0 to 8 is one step back")
+            eq(s.slotDelta(3, 5), 2); eq(s.slotDelta(5, 3), -2); eq(s.slotDelta(0, 3), 3); eq(s.slotDelta(3, 0), -3)
+            eq(s.slotDelta(4, 4), 0)
+            eq(s.clamp(10, 5, 2), 3); eq(s.clamp(-1, 5, 2), 0); eq(s.clamp(1.7, 5, 2), 1); eq(s.clamp(4, 1, 3), 0)
+            local w = s.window({ "a", "b", "c", "d", "e" }, 3, 2)
+            eq(#w, 2); eq(w[1].index, 4); eq(w[2].item, "e")
+            eq(#s.window({ "a" }, 0, 3), 1, "fewer items than rows")
+            local above, below = s.bar(10, 3, 4); eq(above, 4); eq(below, 3)
+            above, below = s.bar(10, 3, 20); eq(above, 7); eq(below, 0)
+            above, below = s.bar(2, 3, 0); eq(above, 0); eq(below, 0, "no more items than rows: the thumb fills the track")
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a list shows the window of its scroll Ref, clamps the Ref, and shows fewer rows for fewer items`() {
+        run(
+            """
+            local items, offset = ref.new({ "a", "b", "c", "d", "e" }), ref.new(0)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "l", rows = 2, items = items, scroll = offset,
+                    render = function(item) return ui.text { id = "r" .. item, item } end },
+            }
+            assert(p:get("ra") and p:get("rb") and not p:get("rc"), "the first window")
+            offset:set(2)
+            assert(p:get("rc") and p:get("rd") and not p:get("rb"), "the window moved")
+            offset:set(10)
+            eq(offset:get(), 3, "an offset past the end is clamped to the last window")
+            assert(p:get("rd") and p:get("re") and not p:get("rc"), "the last window")
+            offset:set(-4)
+            eq(offset:get(), 0, "a negative offset is clamped too")
+            offset:set(2)
+            items:set({ "a", "b", "c", "d", "e", "f", "g" })
+            eq(offset:get(), 2, "growing the items keeps the offset")
+            items:set({ "a" })
+            eq(offset:get(), 0, "shrinking the items clamps the Ref")
+            eq(#ui.flat(p:get("l")), 1, "one row for one item, no placeholders")
+            near(p:get("l").rect.h, p:get("ra").rect.h, "the list keeps the height of the rows it shows")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `scrolling by one keeps the nodes of the rows still shown, the default key is the absolute index`() {
+        run(
+            """
+            local offset = ref.new(0)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "l", rows = 2, items = { "a", "b", "c", "d" }, scroll = offset,
+                    render = function(item, i) return ui.text { id = "r" .. i, item } end },
+            }
+            local r1, r2 = p:get("r1"), p:get("r2")
+            offset:set(1)
+            eq(p:get("r2"), r2, "absolute index 2 is still shown: the same node")
+            assert(r1.removed and p:get("r1") == nil, "index 1 left")
+            local r3 = p:get("r3")
+            eq(r3.p.text, "c", "index 3 is built")
+            offset:set(2)
+            eq(p:get("r3"), r3, "index 3 is still shown: the same node")
+            eq(p:get("r4").p.text, "d")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `with the default key a replaced item rebuilds its row, an equal item keeps it, a script key keeps it as given`() {
+        run(
+            """
+            local items = ref.new({ "a", "b", "c", "d" })
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "l", rows = 3, items = items,
+                    render = function(item, i) return ui.text { id = "r" .. i, item } end },
+            }
+            local r1, r2, r3 = p:get("r1"), p:get("r2"), p:get("r3")
+            items:set({ "a", "X", "c", "d" })
+            eq(p:get("r2").p.text, "X", "index 2 shows the replaced item")
+            assert(p:get("r2") ~= r2 and r2.removed, "the row at index 2 is built again")
+            assert(p:get("r1") == r1 and p:get("r3") == r3, "rows whose item is unchanged are kept")
+            local r2x = p:get("r2")
+            items:set({ "a", "X", "c", "d" })
+            eq(p:get("r2"), r2x, "an equal item at the same index keeps its row")
+
+            local keyed = ref.new({ "a", "b" })
+            local q = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "k", rows = 2, items = keyed, key = function(item, i) return i end,
+                    render = function(item, i) return ui.text { id = "s" .. i, item } end },
+            }
+            local s2 = q:get("s2")
+            keyed:set({ "a", "X" })
+            eq(q:get("s2"), s2, "a script key keeps the node as the key says")
+            eq(q:get("s2").p.text, "b", "and the row keeps the item it was built with")
+            p:remove(); q:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a custom key follows its item across a reorder`() {
+        run(
+            """
+            local items = ref.new({ "x", "y", "z" })
+            local q = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "k", rows = 2, items = items, key = function(item) return item end,
+                    render = function(item) return ui.text { id = "k" .. item, item } end },
+            }
+            local y = q:get("ky")
+            items:set({ "z", "y", "x" })
+            eq(q:get("ky"), y, "y keeps its node after the reorder")
+            eq(q:get("kx"), nil, "x is out of the window")
+            assert(q:get("kz"), "z is built")
+            q:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a list with a repeated key fails the build like ui each, and bad arguments are errors`() {
+        run(
+            """
+            local ok, err = pcall(function()
+                ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                    ui.list { rows = 1, items = { "a", "b", "c" }, key = function() return "k" end,
+                        render = function(item) return ui.text(item) end },
+                }
+            end)
+            assert(not ok and err == "ui3d: duplicate key 'k' in ui.each", tostring(err))
+            local function fails(f) return not pcall(f) end
+            local function render() end
+            assert(fails(function() ui.list { rows = 0, items = {}, render = render } end), "rows below 1")
+            assert(fails(function() ui.list { rows = 1.5, items = {}, render = render } end), "rows must be whole")
+            assert(fails(function() ui.list { rows = 2, render = render } end), "items are required")
+            assert(fails(function() ui.list { rows = 2, items = {} } end), "render is required")
+            assert(fails(function() ui.list { rows = 2, items = {}, render = render, scroll = 3 } end), "scroll is a Ref")
+            assert(fails(function() ui.scrollbar { rows = 2, total = 4 } end), "scroll is required")
+            assert(fails(function() ui.scrollbar { rows = 2, scroll = ref.new(0) } end), "total is required")
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `items may be a table, a Ref or a function, and a Ref swapped for a shorter list is followed`() {
+        run(
+            """
+            local base = ref.new({ "a", "b", "c" })
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "l", rows = 2, items = function() return base:get() end, key = function(item) return item end,
+                    render = function(item) return ui.text { id = "t" .. item, item } end },
+            }
+            assert(p:get("tb"), "a function gives the items")
+            base:set({ "x" })
+            assert(p:get("tx") and not p:get("tb"), "the shorter list shows")
+            eq(p:get("l").list.count(), 1)
+            local list, scroll = ref.new({ "p", "q", "r", "s" }), ref.new(2)
+            local r = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { id = "m", rows = 2, items = list, scroll = scroll,
+                    render = function(item) return ui.text { id = "m" .. item, item } end },
+            }
+            eq(scroll:get(), 2)
+            list:set({ "p" })
+            eq(scroll:get(), 0, "the Ref follows the shorter list")
+            r:remove(); p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `scrollbar spacers and thumb follow the scroll and the total, its track and thumb are drawn`() {
+        run(
+            """
+            local scroll, total = ref.new(4), ref.new(10)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 1, world = world } {
+                ui.scrollbar { id = "sb", scroll = scroll, total = total, rows = 3 },
+            }
+            local function grows()
+                local bar = p:get("sb").children[2].children
+                return bar[1].p.grow, bar[2].p.grow, bar[3].p.grow
+            end
+            local a, t, b = grows()
+            eq(a, 4, "items above the thumb"); eq(t, 3, "thumb of rows"); eq(b, 3, "items below")
+            eq(withBackground(0x80000000), 1, "track"); eq(withBackground(0xFFAAAAAA), 1, "thumb")
+            scroll:set(20)
+            a, t, b = grows()
+            eq(a, 7, "clamped to the last window"); eq(b, 0)
+            total:set(2)
+            a, t, b = grows()
+            eq(a, 0); eq(t, 3, "no more items than rows: full thumb"); eq(b, 0)
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `the wheel scrolls the list under the crosshair, the other list stays, and a step at the end is still cancelled`() {
+        run(
+            """
+            local function threeItems(id)
+                return ui.list { id = id, rows = 2, items = { "a", "b", "c" },
+                    render = function(item) return ui.button { id = id .. item, item } end }
+            end
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 3, world = world } {
+                ui.row { gap = 0.1, threeItems("left"), threeItems("right") },
+            }
+            local v = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = v
+            aimAt(p, "right", v)
+            eq(wheel(3, 4, v), true, "a step down over a list is cancelled")
+            eq(p:get("right").list.scroll:get(), 1, "the list under the crosshair scrolls")
+            eq(p:get("left").list.scroll:get(), 0, "the other list stays")
+            eq(wheel(4, 3, v), true, "a step up")
+            eq(p:get("right").list.scroll:get(), 0)
+            eq(wheel(0, 8, v), true, "a step up past the top is still cancelled")
+            eq(p:get("right").list.scroll:get(), 0, "and does not move the list")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `off the list, a number-key jump, a block in between, another world or a removed panel leave the slot alone`() {
+        run(
+            """
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 3, height = 2, world = world } {
+                ui.col {
+                    ui.list { id = "l", rows = 1, items = { "a", "b" }, render = function(item) return ui.text(item) end },
+                    ui.text { id = "t", "under the list" },
+                },
+            }
+            local v = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = v
+            aimAt(p, "t", v)
+            eq(wheel(3, 4, v), false, "a text is not a list")
+            v.eyePos = { x = 0, y = 63.5, z = 3 } -- the panel's lower right corner, below the list
+            eq(wheel(3, 4, v), false, "the panel, off the list")
+            aimAt(p, "l", v)
+            eq(wheel(3, 5, v), false, "a jump of two slots is vanilla")
+            eq(wheel(5, 3, v), false, "a jump back of two slots is vanilla")
+            eq(wheel(2, 2, v), false, "no change")
+            eq(p:get("l").list.scroll:get(), 0)
+            rayResult = { hit = { x = 0, y = 64, z = 2 } }
+            eq(wheel(3, 4, v), false, "a block between the eye and the panel")
+            rayResult = nil
+            local away = player(0, 64, 3, 0, 0, -1)
+            away.world = { name = "the_nether" }
+            aimAt(p, "l", away)
+            eq(wheel(3, 4, away), false, "a player in another world")
+            p:remove()
+            -- the view ray still points at the list's old place; nothing is there now
+            eq(wheel(3, 4, v), false, "a removed panel")
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `the wheel handler is registered once, by the first list built in the state`() {
+        run(
+            """
+            eq(mc.handlers["player.held_slot"], nil, "no list yet")
+            local a = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { rows = 1, items = { "a" }, render = function(item) return ui.text(item) end },
+            }
+            assert(mc.handlers["player.held_slot"], "registered by the first list")
+            eq(mc.ons, 1)
+            local b = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.list { rows = 1, items = { "a" }, render = function(item) return ui.text(item) end },
+            }
+            eq(mc.ons, 1, "a second list registers nothing")
+            a:remove(); b:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a per-player list scrolls for the player who points at it, and a list inside ui show captures only while shown`() {
+        run(
+            """
+            local v1, v2 = player(-0.8, 64, 3, 0, 0, -1), player(0.8, 64, 3, 0, 0, -1)
+            mc.players[1], mc.players[2] = v1, v2
+            local q = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } (function()
+                return ui.list { id = "l", rows = 1, items = { "a", "b" }, render = function(item) return ui.text(item) end }
+            end)
+            aimAt(q, "l", v1)
+            eq(wheel(3, 4, v1), true)
+            eq(q:get("l", v1).list.scroll:get(), 1, "v1's own list")
+            eq(q:get("l", v2).list.scroll:get(), 0, "v2's list is untouched")
+            q:remove()
+            eq(liveCores(), 0)
+
+            local flag = ref.new(true)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.col { ui.show(flag, ui.list { id = "s", rows = 1, items = { "a", "b" },
+                    render = function(item) return ui.text(item) end }) },
+            }
+            aimAt(p, "s", v1)
+            eq(wheel(3, 4, v1), true, "shown")
+            flag:set(false)
+            eq(wheel(4, 5, v1), false, "hidden: nothing is under the ray")
+            flag:set(true)
+            aimAt(p, "s", v1)
+            eq(wheel(5, 6, v1), true, "shown again")
+            eq(p:get("s").list.scroll:get(), 1, "the list keeps its scroll Ref")
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `a scroll Ref shared by a list and a scrollbar moves both`() {
+        run(
+            """
+            local items, offset = ref.new({ "a", "b", "c", "d" }), ref.new(0)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.row { gap = 0.05,
+                    ui.list { id = "l", rows = 2, items = items, scroll = offset,
+                        render = function(item) return ui.text(item) end },
+                    ui.scrollbar { id = "sb", scroll = offset, total = function() return #items:get() end, rows = 2 },
+                },
+            }
+            local v = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = v
+            aimAt(p, "l", v)
+            eq(wheel(3, 4, v), true)
+            eq(offset:get(), 1, "the list scrolled")
+            local bar = p:get("sb").children[2].children
+            eq(bar[1].p.grow, 1, "the scrollbar's top moved"); eq(bar[3].p.grow, 1, "and its bottom")
+            p:remove()
+            eq(liveCores(), 0)
             """.trimIndent()
         )
     }

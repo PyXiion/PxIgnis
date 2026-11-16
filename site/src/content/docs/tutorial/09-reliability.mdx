@@ -77,7 +77,7 @@ spawn point from an empty list and fail. A check at the start turns that into a 
 
 ```lua
     if not isReady() then
-        game.phase = "waiting"
+        game.phase:set("waiting")
         tell("§cThe arena setup is incomplete, the round cannot start.")
         return
     end
@@ -116,7 +116,7 @@ This is the finished arena.
 Ideas to take it further, each a good exercise on its own:
 
 - **Several arenas.** Turn `config` and `game` into tables keyed by an arena name, and add a name argument to
-  the commands: `register("arena join <name:word>", ...)`.
+  the commands: `arena:sub { "join <name:word>", ... }`.
 - **Teams.** Two teams with colored names, friendly fire off (`player.attack` knows both players), and
   a team win instead of a last player standing.
 - **Spectators.** Instead of the lobby, knocked-out players become spectators (`player.gamemode =

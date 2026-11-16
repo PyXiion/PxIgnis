@@ -26,8 +26,10 @@ local function corner(ctx, key)
     ctx.player:sendMessage("Corner " .. key .. " set" .. ready)
 end
 
-register("arena pos1", function(ctx) corner(ctx, "pos1") end, ADMIN)
-register("arena pos2", function(ctx) corner(ctx, "pos2") end, ADMIN)
+local arena = register { "arena" }
+
+arena:sub { "pos1", permission = ADMIN, run = function(ctx) corner(ctx, "pos1") end }
+arena:sub { "pos2", permission = ADMIN, run = function(ctx) corner(ctx, "pos2") end }
 ```
 
 `math.floor` turns the player's position (say `12.7, 64, -3.2`) into the block they stand in

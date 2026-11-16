@@ -22,8 +22,9 @@ Entity.name = nil
 ---@type string
 Entity.displayName = nil
 
----Custom name. nil if unset.
----@type string|nil
+---Custom name, `nil` if unset. Accepts a string, `Ref` or function; `nil` clears it.
+---See /libraries/ref#binding-to-sidebars-holograms-and-more.
+---@type string|Ref<string>|fun(): string|nil
 Entity.customName = nil
 
 ---World this entity is currently in.

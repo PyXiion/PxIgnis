@@ -92,6 +92,70 @@ local function world(name)
     return w
 end
 
+-- ── core:ref (a small stand-in) and core:format (the real file) ────────────
+local ref, Ref, tracking = {}, {}, nil
+Ref.__index = Ref
+function ref.new(v) return setmetatable({ value = v, subs = {} }, Ref) end
+function ref.isRef(x) return getmetatable(x) == Ref end
+function ref.track(dep) if tracking then tracking[dep] = true end end
+function Ref:get() ref.track(self); return self.value end
+function Ref:peek() return self.value end
+function Ref:watch(fn) self.subs[#self.subs + 1] = fn end
+function Ref:set(v)
+    if v == self.value then return end
+    local old = self.value
+    self.value = v
+    for _, fn in ipairs({ table.unpack(self.subs) }) do fn(v, old) end
+end
+function Ref:inc(n) self:set(self.value + (n or 1)) end
+function Ref:dec(n) self:set(self.value - (n or 1)) end
+function ref.effect(fn)
+    local live = true
+    local function run()
+        if not live then return end
+        local saved = tracking
+        tracking = {}
+        fn()
+        local deps = tracking
+        tracking = saved
+        for dep in pairs(deps) do
+            if not dep.hooked then dep.hooked = {} end
+            if not dep.hooked[fn] then dep.hooked[fn] = true; dep:watch(run) end
+        end
+    end
+    run()
+    return function() live = false end
+end
+function ref.computed(fn)
+    local r = ref.new(nil)
+    ref.effect(function() r:set(fn()) end)
+    return r
+end
+
+local function loadFormat()
+    local dir = package.searchpath("mock", package.path):gsub("mock%.lua$", "")
+    return assert(loadfile(dir .. "../../../src/main/resources/format.lua"))()
+end
+
+-- A Ref or function source updates its slot on every change; anything else is set once.
+local function bindValue(source, set)
+    if type(source) == "function" then source = ref.computed(source) end
+    if ref.isRef(source) then
+        set(source:peek())
+        source:watch(function(new) set(new) end)
+    else
+        set(source)
+    end
+end
+
+-- A sidebar keeps the text of every slot; a Ref or function in a slot updates only that slot.
+local function bindSidebar(value)
+    local sb = { title = nil, lines = {} }
+    if value.title ~= nil then bindValue(value.title, function(s) sb.title = s end) end
+    for i, line in ipairs(value.lines or {}) do bindValue(line, function(s) sb.lines[i] = s end) end
+    return sb
+end
+
 -- ── players ───────────────────────────────────────────────────────────────
 M.players = {}
 function M.player(name, opts)
@@ -130,7 +194,8 @@ function M.player(name, opts)
             if k == "chest" then rawset(t, "chestItem", v); return end
             if k == "sidebar" then
                 assert(v == nil or type(v) == "table")
-                rawset(t, "sidebarValue", v); return
+                rawset(t, "sidebarAssigns", (rawget(t, "sidebarAssigns") or 0) + 1)
+                rawset(t, "sidebarValue", v and bindSidebar(v)); return
             end
             rawset(t, k, v)
         end,
@@ -235,20 +300,52 @@ function mc.world(name) return world(name) end
 function mc.createItem(id, opts) local it = M.item(id); it.opts = opts; return it end
 function mc.deserialise(kind, json) assert(kind == "item"); return M.item(json:sub(6)) end
 function mc.createBossBar(title)
-    local b = { title = title, progress = 0, players = {} }
+    local b, shown = { players = {} }, { title = title, progress = 0 }
+    setmetatable(b, {
+        __index = shown,
+        __newindex = function(t, k, v)
+            if k == "title" or k == "progress" then bindValue(v, function(x) shown[k] = x end) else rawset(t, k, v) end
+        end,
+    })
     function b:addPlayer(p) self.players[p.uuid] = true end
     function b:removePlayer(p) self.players[p.uuid] = nil end
     M.bar = b
     return b
 end
+-- ── Commands: register { syntax, permission?, run? } returns a handle; handle:sub { ... } adds a child ─────
+-- M.commands maps a literal path ("arena stats") to its handler; M.run calls it with ctx.args.
 M.commands = {}
-function _G.register(syntax, fn, perm) M.commands[syntax] = { fn = fn, perm = perm } end
-function M.run(player, syntax, ...)
-    local c = assert(M.commands[syntax], "no command " .. syntax)
-    if c.perm then assert(player:hasPermission(c.perm), "no permission") end
-    local co = coroutine.create(c.fn)
-    local ok, err = coroutine.resume(co, { player = player }, ...)
-    if not ok then error(syntax .. ": " .. tostring(err)) end
+local Handle = {}
+Handle.__index = Handle
+
+local function literalPath(syntax)
+    local words = {}
+    for word in syntax:gmatch("%S+") do
+        if word:find("[<%[]") then break end
+        words[#words + 1] = word
+    end
+    return table.concat(words, " ")
+end
+
+-- A nil permission is inherited from the parent; at the top it is open to everyone (false too).
+local function newHandle(parent, t)
+    local h = setmetatable({}, Handle)
+    h.path = parent and (parent.path .. " " .. literalPath(t[1])) or literalPath(t[1])
+    h.permission = t.permission
+    if h.permission == nil and parent then h.permission = parent.permission end
+    if t.run then M.commands[h.path] = { run = t.run, permission = h.permission } end
+    return h
+end
+
+function Handle:sub(t) return newHandle(self, t) end
+function _G.register(t) return newHandle(nil, t) end
+
+function M.run(player, path, args)
+    local c = assert(M.commands[path], "no command " .. path)
+    if c.permission then assert(player:hasPermission(c.permission), "no permission") end
+    local co = coroutine.create(c.run)
+    local ok, err = coroutine.resume(co, { player = player, args = args or {} })
+    if not ok then error(path .. ": " .. tostring(err)) end
 end
 
 local chestgui = {}
@@ -263,6 +360,8 @@ end
 
 package.preload["async"] = function() return async end
 package.preload["core:chestgui"] = function() return chestgui end
+package.preload["core:ref"] = function() return ref end
+package.preload["core:format"] = loadFormat
 _G.mc = mc
 M.mc = mc
 function M.reset()

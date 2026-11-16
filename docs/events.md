@@ -21,6 +21,9 @@ What `mc.on` / `region:on` do and why. The user-facing reference is `site/src/co
 - **One event table per event** (`e`). Fields are named, so events can grow without breaking handlers. The table is
   built only when someone listens (`EventBus.post(name) { fill }`), so hot events (`player.move`, `tick`) cost a map
   lookup when unused.
+- **A cancelled client action resends the state it would have changed.** `player.drop`, `player.container_click` and
+  `player.held_slot` send the server's copy of the stack, the menu or the held slot back, so the client's prediction is
+  corrected at once.
 - **`e:cancel(reason?)` / `e.cancelled`.** State lives in the table, so a later handler can read it and (with
   `receiveCancelled`) reset it. The reason doubles as the kick message for `player.login`.
 - **Cancelled events skip handlers by default.** The common case is "protect, then react"; a reaction to something

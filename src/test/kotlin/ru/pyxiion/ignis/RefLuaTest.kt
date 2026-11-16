@@ -1,5 +1,7 @@
 package ru.pyxiion.ignis
 
+import ru.pyxiion.ignis.api.RefLib
+import ru.pyxiion.ignis.runtime.ScriptErrors
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.lib.jse.JsePlatform
@@ -9,18 +11,19 @@ import kotlin.test.Test
 /** `core:ref`: refs, watchers, effects and computed values. */
 class RefLuaTest {
     private val state: LuaState = JsePlatform.standardState()
+    private lateinit var lib: RefLib
 
     @BeforeTest
     fun setup() {
         run(
             """
-            warnings = {}
-            mc = { warn = function(ctx, text) warnings[#warnings + 1] = text end }
+            reports = {}
             function eq(a, b, what) assert(a == b, (what or "") .. ": expected " .. tostring(b) .. ", got " .. tostring(a)) end
             """.trimIndent()
         )
-        val source = javaClass.getResource("/ref.lua")!!.readText()
-        state.globals.set("ref", state.load(source, "ref.lua").call())
+        val reports = state.globals.get("reports")
+        lib = RefLib { what, text -> reports.set(reports.length() + 1, LuaValue.valueOf("$what: $text")) }
+        state.globals.set("ref", lib.module)
     }
 
     private fun run(chunk: String): LuaValue = state.load(chunk, "t").call()
@@ -40,6 +43,27 @@ class RefLuaTest {
         r:set(20); eq(#seen, 0, "unchanged value")
         r:set(21); r:update(function(v) return v + 1 end)
         eq(table.concat(seen, ","), "20>21,21>22")
+        """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `shortcuts change the value and reject the wrong type`() {
+        run(
+        """
+        local n, s, b = ref.new(10), ref.new("a"), ref.new(false)
+        local seen = {}
+        n:watch(function(new) seen[#seen + 1] = new end)
+        n:inc(); n:inc(4); n:dec(); n:dec(2); n:mul(3); n:div(4)
+        eq(table.concat(seen, ","), "11,15,14,12,36,9")
+        s:append("b"); s:append(1); eq(s:get(), "ab1")
+        b:toggle(); eq(b:get(), true)
+        assert(not pcall(n.append, n, "x"), "append needs a string ref")
+        assert(not pcall(s.inc, s), "inc needs a number ref")
+        assert(not pcall(n.mul, n), "mul needs an argument")
+        assert(not pcall(n.inc, n, "x"), "inc needs a number")
+        local c = ref.computed(function() return 1 end)
+        assert(not pcall(c.inc, c), "computed is read-only")
         """.trimIndent()
         )
     }
@@ -96,14 +120,32 @@ class RefLuaTest {
         r:watch(function() error("boom") end)
         r:watch(function(n) ok[#ok + 1] = n end)
         r:set(2)
-        eq(r:get(), 2); eq(#ok, 1); eq(#warnings, 1)
-        assert(warnings[1]:find("boom"))
+        eq(r:get(), 2); eq(#ok, 1); eq(#reports, 1)
+        assert(reports[1]:find("boom"))
         r:set(3); eq(r:get(), 3); eq(#ok, 2)
         -- failing update function leaves the value alone
         assert(not pcall(r.update, r, function() error("bad") end))
         eq(r:get(), 3)
         """.trimIndent()
         )
+    }
+
+    @Test
+    fun `failures reach the script error channel at error level`() {
+        val notices = ArrayList<ScriptErrors.Message>()
+        ScriptErrors.resetRateLimit()
+        ScriptErrors.notifier = { notices += it }
+        try {
+            val own = JsePlatform.standardState()
+            own.globals.set("ref", RefLib().module)
+            own.load("local r = ref.new(1); r:watch(function() error('boom') end); r:set(2)", "t").call()
+        } finally {
+            ScriptErrors.notifier = null
+        }
+        val notice = notices.single()
+        kotlin.test.assertEquals(ScriptErrors.Severity.ERROR, notice.severity)
+        kotlin.test.assertEquals("ref", notice.context)
+        kotlin.test.assertTrue(notice.text.startsWith("watcher failed: ") && notice.text.contains("boom"))
     }
 
     @Test
@@ -144,7 +186,7 @@ class RefLuaTest {
 
         local flaky, runs = ref.new(false), 0
         ref.effect(function() runs = runs + 1; if flaky:get() then error("nope") end end)
-        flaky:set(true); eq(#warnings, 1)
+        flaky:set(true); eq(#reports, 1)
         flaky:set(false); eq(runs, 3, "still subscribed after failing")
 
         -- self-modifying effect terminates
@@ -174,6 +216,83 @@ class RefLuaTest {
         price:set(1); eq(total:get(), 5); eq(double:get(), 10); eq(last, 10)
         total:dispose()
         price:set(100); eq(total:get(), 5)
+        """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `any container with watch and track is a dependency`() {
+        run(
+        """
+        local listeners, value = {}, "a"
+        box = {}
+        function box:watch(fn) listeners[#listeners + 1] = fn; return function() for i, f in ipairs(listeners) do if f == fn then table.remove(listeners, i) break end end end end
+        function box:read() ref.track(self); return value end
+        local seen = {}
+        local off = ref.effect(function() seen[#seen + 1] = box:read() end)
+        value = "b"; for _, f in ipairs(listeners) do f() end
+        eq(table.concat(seen, ","), "a,b")
+        off(); eq(#listeners, 0, "disposing disconnects the container")
+        """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `disposeAll ends effects computed refs and registered bindings`() {
+        run(
+        """
+        r = ref.new(1)
+        runs = 0
+        ref.effect(function() r:get(); runs = runs + 1 end)
+        c = ref.computed(function() return r:get() * 2 end)
+        """.trimIndent()
+        )
+        var ended = 0
+        lib.register { ended++ }
+        run("r:set(2)")
+        kotlin.test.assertEquals(2, run("return runs").toint())
+        lib.disposeAll()
+        run("r:set(3)")
+        kotlin.test.assertEquals(2, run("return runs").toint(), "effect stopped")
+        kotlin.test.assertEquals(4, run("return c:get()").toint(), "computed stopped")
+        kotlin.test.assertEquals(1, ended)
+    }
+
+    @Test
+    fun `a registration can be forgotten`() {
+        var ended = 0
+        val forget = lib.register { ended++ }
+        forget()
+        lib.disposeAll()
+        kotlin.test.assertEquals(0, ended)
+    }
+
+    @Test
+    fun `disposeAll silences watchers, effects and computed refs, and leaves other libs alone`() {
+        run(
+        """
+        r = ref.new(1)
+        log = {}
+        r:watch(function(n) log[#log + 1] = "watch" .. n end)
+        ref.effect(function() log[#log + 1] = "effect" .. r:get() end)
+        c = ref.computed(function() log[#log + 1] = "computed" .. r:get(); return r:get() end)
+        eq(#log, 2)
+        """.trimIndent()
+        )
+        lib.disposeAll()
+        val other = RefLib { what, text -> throw AssertionError("$what: $text") }
+        state.globals.set("ref2", other.module)
+        run(
+        """
+        local before = #log
+        r:set(2)
+        eq(#log, before, "nothing from the disposed state runs")
+        local r2, seen = ref2.new(1), 0
+        r2:watch(function() seen = seen + 1 end)
+        local e = 0
+        ref2.effect(function() r2:get(); e = e + 1 end)
+        r2:set(2)
+        eq(seen, 1); eq(e, 2, "another lib keeps working")
         """.trimIndent()
         )
     }

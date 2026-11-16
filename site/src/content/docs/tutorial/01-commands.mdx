@@ -45,32 +45,35 @@ end
 
 ## Admin commands
 
-`register(syntax, handler, permission)` adds a command. Words in the syntax are literal parts of the
-command, so `"arena setlobby"` is `/arena setlobby`. The handler gets `ctx`, and `ctx.player` is the player
-who ran it:
+`register { ... }` adds a command. Its first element is the syntax: words are literal parts of the command, so
+`"arena setlobby"` is `/arena setlobby`. Commands that start with the same word form a group: `register { "arena" }`
+returns a handle, and `arena:sub { ... }` adds each subcommand. The `run` function gets `ctx`, and `ctx.player` is
+the player who ran it:
 
 ```lua
-register("arena setlobby", function(ctx)
+local arena = register { "arena" }
+
+arena:sub { "setlobby", permission = ADMIN, run = function(ctx)
     config.lobby = here(ctx.player)
     ctx.player:sendMessage("Lobby set.")
-end, ADMIN)
+end }
 ```
 
-The third argument is a permission. Players without `arena.admin` do not see the command at all. Without a
-permissions mod, operators (op level 4) have every script permission. Spawn points are a list, and a new one
-goes after the last one:
+The `permission` field names the node a player needs. Players without `arena.admin` do not see the command at all.
+Without a permissions mod, operators (op level 4) have every script permission. Spawn points are a list, and a new
+one goes after the last one:
 
 ```lua
-register("arena addspawn", function(ctx)
+arena:sub { "addspawn", permission = ADMIN, run = function(ctx)
     local spawns = config.spawns
     spawns[#spawns + 1] = here(ctx.player)
     ctx.player:sendMessage("Spawn point #" .. #spawns .. " added.")
-end, ADMIN)
+end }
 
-register("arena clearspawns", function(ctx)
+arena:sub { "clearspawns", permission = ADMIN, run = function(ctx)
     config.spawns = {}
     ctx.player:sendMessage("All spawn points removed.")
-end, ADMIN)
+end }
 ```
 
 ## The game state
@@ -130,8 +133,8 @@ end)
 Finally the player commands. They have no permission, so everyone can use them:
 
 ```lua
-register("arena join", function(ctx) join(ctx.player) end)
-register("arena leave", function(ctx) leave(ctx.player) end)
+arena:sub { "join", run = function(ctx) join(ctx.player) end }
+arena:sub { "leave", run = function(ctx) leave(ctx.player) end }
 ```
 
 ## Try it

@@ -28,7 +28,9 @@ import me.lucko.fabric.api.permissions.v0.Permissions
 import ru.pyxiion.ignis.PxIgnis
 import ru.pyxiion.ignis.api.DialogApi
 import ru.pyxiion.ignis.api.MetaTableRegistry
+import ru.pyxiion.ignis.api.manager.ActionBarManager
 import ru.pyxiion.ignis.api.manager.SidebarManager
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.lookup
 import ru.pyxiion.ignis.api.util.Cooldowns
 import ru.pyxiion.ignis.api.util.Slots
@@ -91,14 +93,11 @@ object PlayerWrap {
                     val existing = SidebarManager.get(this)
                     val wrapper = existing ?: SidebarManager.create(
                         this,
-                        config.rawget("title").optjstring("Sidebar")
+                        config.rawget("title").takeIf { it.isstring() }?.tojstring() ?: "Sidebar"
                     )
 
-                    val title = config.rawget("title")
-                    if (title.isstring()) wrapper.setTitle(title.tojstring())
-
-                    val lines = config.rawget("lines")
-                    if (lines.istable()) wrapper.setLinesFromTable(lines.checktable())
+                    wrapper.assignTitle(config.rawget("title"))
+                    wrapper.assignLines(config.rawget("lines"))
 
                     val visible = config.rawget("visible")
                     if (visible.isboolean()) {
@@ -129,6 +128,17 @@ object PlayerWrap {
                 .sendSystemMessage(Component.literal(args.arg(2).checkjstring()))
             LuaValue.NIL
         }
+
+        prop(
+            "actionBar",
+            get = { ActionBarManager.current(this)?.string?.let(LuaValue::valueOf) ?: LuaValue.NIL },
+            set = { v ->
+                val player = this
+                Reactive.of(player).assign("actionBar", v, clear = { ActionBarManager.clear(player.uuid) }) {
+                    ActionBarManager.set(player, Reactive.component(it, "actionBar"))
+                }
+            }
+        )
 
         method("sendActionBar") { args ->
             val self = args.arg(1).checktable()

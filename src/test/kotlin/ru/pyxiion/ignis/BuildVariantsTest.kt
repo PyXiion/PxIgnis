@@ -10,39 +10,39 @@ class BuildVariantsTest {
 
     @Test
     fun `no optional returns single variant`() {
-        val variants = generateCommandPaths("cmd <a:text> <b:text>")
+        val variants = generateCommandPaths("cmd <a:word> <b:word>")
         assertEquals(1, variants.size)
         val variant = variants[0]
         assertEquals(3, variant.size)
         assertEquals(SyntaxNode.Literal("cmd"), variant[0])
-        assertEquals(SyntaxNode.Argument("a", "text", false), variant[1])
-        assertEquals(SyntaxNode.Argument("b", "text", false), variant[2])
+        assertEquals(SyntaxNode.Argument("a", "word", false), variant[1])
+        assertEquals(SyntaxNode.Argument("b", "word", false), variant[2])
     }
 
     @Test
     fun `single optional generates two variants`() {
-        val variants = generateCommandPaths("cmd [a:text]")
+        val variants = generateCommandPaths("cmd [a:word]")
         assertEquals(2, variants.size)
         assertEquals(listOf(SyntaxNode.Literal("cmd")), variants[0])
         assertEquals(
-            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "text", true)),
+            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "word", true)),
             variants[1]
         )
     }
 
     @Test
     fun `required plus one optional`() {
-        val variants = generateCommandPaths("cmd <a:text> [b:text]")
+        val variants = generateCommandPaths("cmd <a:word> [b:word]")
         assertEquals(2, variants.size)
         assertEquals(
-            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "text", false)),
+            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "word", false)),
             variants[0]
         )
         assertEquals(
             listOf(
                 SyntaxNode.Literal("cmd"),
-                SyntaxNode.Argument("a", "text", false),
-                SyntaxNode.Argument("b", "text", true)
+                SyntaxNode.Argument("a", "word", false),
+                SyntaxNode.Argument("b", "word", true)
             ),
             variants[1]
         )
@@ -50,26 +50,26 @@ class BuildVariantsTest {
 
     @Test
     fun `required plus two optional`() {
-        val variants = generateCommandPaths("cmd <a:text> [b:text] [c:text]")
+        val variants = generateCommandPaths("cmd <a:word> [b:word] [c:word]")
         assertEquals(3, variants.size)
         assertEquals(
-            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "text", false)),
+            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "word", false)),
             variants[0]
         )
         assertEquals(
             listOf(
                 SyntaxNode.Literal("cmd"),
-                SyntaxNode.Argument("a", "text", false),
-                SyntaxNode.Argument("b", "text", true)
+                SyntaxNode.Argument("a", "word", false),
+                SyntaxNode.Argument("b", "word", true)
             ),
             variants[1]
         )
         assertEquals(
             listOf(
                 SyntaxNode.Literal("cmd"),
-                SyntaxNode.Argument("a", "text", false),
-                SyntaxNode.Argument("b", "text", true),
-                SyntaxNode.Argument("c", "text", true)
+                SyntaxNode.Argument("a", "word", false),
+                SyntaxNode.Argument("b", "word", true),
+                SyntaxNode.Argument("c", "word", true)
             ),
             variants[2]
         )
@@ -77,27 +77,27 @@ class BuildVariantsTest {
 
     @Test
     fun `all optional generates N plus 1 variants`() {
-        val variants = generateCommandPaths("cmd [a:text] [b:text] [c:text]")
+        val variants = generateCommandPaths("cmd [a:word] [b:word] [c:word]")
         assertEquals(4, variants.size)
         assertEquals(listOf(SyntaxNode.Literal("cmd")), variants[0])
         assertEquals(
-            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "text", true)),
+            listOf(SyntaxNode.Literal("cmd"), SyntaxNode.Argument("a", "word", true)),
             variants[1]
         )
         assertEquals(
             listOf(
                 SyntaxNode.Literal("cmd"),
-                SyntaxNode.Argument("a", "text", true),
-                SyntaxNode.Argument("b", "text", true)
+                SyntaxNode.Argument("a", "word", true),
+                SyntaxNode.Argument("b", "word", true)
             ),
             variants[2]
         )
         assertEquals(
             listOf(
                 SyntaxNode.Literal("cmd"),
-                SyntaxNode.Argument("a", "text", true),
-                SyntaxNode.Argument("b", "text", true),
-                SyntaxNode.Argument("c", "text", true)
+                SyntaxNode.Argument("a", "word", true),
+                SyntaxNode.Argument("b", "word", true),
+                SyntaxNode.Argument("c", "word", true)
             ),
             variants[3]
         )

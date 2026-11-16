@@ -21,7 +21,7 @@ local ui = require "core:ui3d"
 
 | Library                         | Description                                           |
 |---------------------------------|-------------------------------------------------------|
-| [format](/libraries/format)     | F-string-like text templating                         |
+| [format](/libraries/format)     | Text templates, plain or reactive                         |
 | [simple](/libraries/simple)     | Concise command registration with built-in formatting |
 | [chestgui](/libraries/chestgui) | Chest-based GUI creation                              |
 | [items](/libraries/items)       | Custom item templates with scripted callbacks         |

@@ -73,6 +73,18 @@ player:sendActionBar({
 })
 ```
 
+### `player.actionBar`
+
+**type:** `string`, text component table, [ref](/libraries/ref) or function; `nil` clears it
+
+A persistent action bar. It is sent when it changes and re-sent every 40 ticks while set. Reading returns the
+current text. It ends on disconnect and on script reload. `player:sendActionBar` sends a one-shot message.
+
+```lua
+player.actionBar = format.computed("Mana: {}", { mana })
+player.actionBar = nil
+```
+
 ### `player:sendTitle(title, subtitle?)`
 ### `player:sendTitle({title, subtitle?, fadeIn?, stay?, fadeOut?})`
 

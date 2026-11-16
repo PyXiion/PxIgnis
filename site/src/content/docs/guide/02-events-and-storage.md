@@ -141,9 +141,12 @@ local function giveCoins(player, amount)
 end
 
 -- /coins gives 10 coins
-register("coins", function(ctx)
-    giveCoins(ctx.player, 10)
-end)
+register {
+    "coins",
+    run = function(ctx)
+        giveCoins(ctx.player, 10)
+    end,
+}
 
 -- Killing another player gives 50 coins
 mc.on("player.kill", function(e)

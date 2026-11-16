@@ -5,17 +5,20 @@
 ---@class BossBar
 local BossBar = {}
 
----@type string
+---Title. Accepts a string, `Ref` or function; see /libraries/ref#binding-to-sidebars-holograms-and-more.
+---@type string|Ref<string>|fun(): string
 BossBar.title = nil
 
----0..1.
----@type number
+---0..1. Assign a number, a `Ref` or a function; values are clamped.
+---@type number|Ref<number>|fun(): number
 BossBar.progress = nil
 
----@type BossBarColor
+---Color. Accepts a value, a `Ref` or a function.
+---@type BossBarColor|Ref<BossBarColor>|fun(): BossBarColor
 BossBar.color = nil
 
----@type BossBarStyle
+---Style. Accepts a value, a `Ref` or a function.
+---@type BossBarStyle|Ref<BossBarStyle>|fun(): BossBarStyle
 BossBar.style = nil
 
 ---@type boolean

@@ -1,5 +1,7 @@
 -- config/ignis/arena.lua: a last-player-standing PvP arena.
 local async = require "async"
+local ref = require "core:ref"
+local format = require "core:format"
 local chestgui = require "core:chestgui"
 
 local ADMIN = "arena.admin"
@@ -36,12 +38,17 @@ end
 
 -- Game state. It lives only in memory: a reload starts from scratch.
 local game = {
-    phase = "waiting", -- waiting -> countdown -> playing -> ending
+    phase = ref.new("waiting"), -- waiting -> countdown -> playing -> ending
     players = {},      -- uuid -> Player: everyone who joined
     alive = {},        -- uuid -> true: still fighting (playing phase only)
     kills = {},        -- uuid -> kills this round
-    timer = 0,         -- seconds left in the current phase
+    timer = ref.new(0), -- seconds left in the current phase
 }
+
+-- What the boss bar and the sidebars show. Each value is a ref, so they follow it without being rebuilt.
+local playerCount = ref.new(0)
+local aliveCount = ref.new(0)
+local view = {} -- uuid -> { fighting, kills, wins, kit }: that player's refs
 
 local function tell(text)
     for _, player in pairs(game.players) do
@@ -166,6 +173,7 @@ for i, kit in ipairs(KITS) do
     local icon = mc.createItem(kit.icon, { name = kit.name, lore = { "§7Click to choose" } })
     kitMenu:set(1, i * 2 + 1, icon, function(player)
         player.data.arenaKit = kit.id
+        if view[player.uuid] then view[player.uuid].kit:set(kit.name) end
         player:sendMessage("Kit: " .. kit.name)
         player:playSound("minecraft:ui.button.click")
         return false
@@ -176,53 +184,68 @@ end
 
 local bar = mc.createBossBar("Arena", "yellow", "progress")
 
-local function updateUI()
-    local status
-    if game.phase == "waiting" then
-        status = string.format("Waiting for players: %d/%d", count(game.players), MIN_PLAYERS)
-        bar.progress = math.min(1, count(game.players) / MIN_PLAYERS)
-    elseif game.phase == "countdown" then
-        status = string.format("Starting in %d s", game.timer)
-        bar.progress = game.timer / COUNTDOWN
-    elseif game.phase == "playing" then
-        local minutes, seconds = math.floor(game.timer / 60), game.timer % 60
-        status = string.format("Alive: %d · %d:%02d", count(game.alive), minutes, seconds)
-        bar.progress = game.timer / ROUND_TIME
-    else
-        status = "Round over"
-        bar.progress = 1
+bar.title = function()
+    local phase = game.phase:get()
+    if phase == "waiting" then
+        return string.format("Waiting for players: %d/%d", playerCount:get(), MIN_PLAYERS)
+    elseif phase == "countdown" then
+        return string.format("Starting in %d s", game.timer:get())
+    elseif phase == "playing" then
+        local seconds = game.timer:get()
+        return string.format("Alive: %d · %d:%02d", aliveCount:get(), math.floor(seconds / 60), seconds % 60)
     end
-    bar.title = status
+    return "Round over"
+end
 
-    for uuid, player in pairs(game.players) do
-        local s = stats(player)
-        player.sidebar = {
-            title = "§6§lArena",
-            lines = {
-                game.alive[uuid] and "§aYou are fighting" or "§7You are watching",
-                "Players: §e" .. count(game.players),
-                "",
-                "Kills this round: §e" .. (game.kills[uuid] or 0),
-                "Wins: §e" .. s.wins,
-                "Kit: " .. findKit(player.data.arenaKit).name,
-            },
-        }
+bar.progress = function()
+    local phase = game.phase:get()
+    if phase == "waiting" then
+        return math.min(1, playerCount:get() / MIN_PLAYERS)
+    elseif phase == "countdown" then
+        return game.timer:get() / COUNTDOWN
+    elseif phase == "playing" then
+        return game.timer:get() / ROUND_TIME
     end
+    return 1
+end
+
+-- Assigned once per player: the lines follow their refs from then on.
+local function showUI(player)
+    local mine = {
+        fighting = ref.new(false),
+        kills = ref.new(0),
+        wins = ref.new(stats(player).wins),
+        kit = ref.new(findKit(player.data.arenaKit).name),
+    }
+    view[player.uuid] = mine
+    player.sidebar = {
+        title = "§6§lArena",
+        lines = {
+            function() return mine.fighting:get() and "§aYou are fighting" or "§7You are watching" end,
+            format.computed("Players: §e{}", { playerCount }),
+            "",
+            format.computed("Kills this round: §e{}", { mine.kills }),
+            format.computed("Wins: §e{}", { mine.wins }),
+            format.computed("Kit: {}", { mine.kit }),
+        },
+    }
 end
 
 local function hideUI(player)
     bar:removePlayer(player)
+    view[player.uuid] = nil
     player.sidebar = nil
 end
 
 -- ── Rounds ─────────────────────────────────────────────────────────────────
 
 local function finish(winner)
-    game.phase = "ending"
+    game.phase:set("ending")
 
     if winner then
         stats(winner).wins = stats(winner).wins + 1
         wins[winner.uuid] = { name = winner.name, wins = stats(winner).wins }
+        view[winner.uuid].wins:set(stats(winner).wins)
         updateLeaderboard()
         for _, player in pairs(game.players) do
             player:sendTitle("§6" .. winner.name, "wins the round!")
@@ -243,11 +266,13 @@ local function finish(winner)
         end
         for uuid in pairs(game.alive) do
             local player = game.players[uuid]
+            view[uuid].fighting:set(false)
             restore(player)
             teleport(player, config.lobby)
         end
         game.alive = {}
-        game.phase = "waiting"
+        aliveCount:set(0)
+        game.phase:set("waiting")
 
         -- Tell other scripts, now that the winner has their own items back.
         if winner and game.players[winner.uuid] then
@@ -257,7 +282,7 @@ local function finish(winner)
 end
 
 local function checkWinner()
-    if game.phase ~= "playing" then return end
+    if game.phase:get() ~= "playing" then return end
     local left = count(game.alive)
     if left == 1 then
         finish(game.players[next(game.alive)])
@@ -268,12 +293,15 @@ end
 
 local function eliminate(player, killer)
     game.alive[player.uuid] = nil
+    aliveCount:set(count(game.alive))
+    view[player.uuid].fighting:set(false)
     stats(player).deaths = stats(player).deaths + 1
     restore(player)
     teleport(player, config.lobby)
 
     if killer and game.alive[killer.uuid] then
         game.kills[killer.uuid] = (game.kills[killer.uuid] or 0) + 1
+        view[killer.uuid].kills:inc()
         stats(killer).kills = stats(killer).kills + 1
         tell("§c" .. player.name .. " §7was eliminated by §a" .. killer.name)
     else
@@ -284,12 +312,12 @@ end
 
 local function startRound()
     if not isReady() then
-        game.phase = "waiting"
+        game.phase:set("waiting")
         tell("§cThe arena setup is incomplete, the round cannot start.")
         return
     end
-    game.phase = "playing"
-    game.timer = ROUND_TIME
+    game.phase:set("playing")
+    game.timer:set(ROUND_TIME)
     game.alive = {}
     game.kills = {}
 
@@ -298,6 +326,8 @@ local function startRound()
         i = i + 1
         local spawn = config.spawns[(i - 1) % #config.spawns + 1]
         game.alive[uuid] = true
+        view[uuid].fighting:set(true)
+        view[uuid].kills:set(0)
         stash(player)
         giveKit(player)
         player.health = player.maxHealth
@@ -305,33 +335,33 @@ local function startRound()
         teleport(player, spawn)
         stats(player).games = stats(player).games + 1
     end
+    aliveCount:set(count(game.alive))
     tell("§aFight!")
 end
 
 -- Runs once per second and moves the game from phase to phase.
 local function tick()
-    if game.phase == "waiting" then
+    if game.phase:get() == "waiting" then
         if count(game.players) >= MIN_PLAYERS then
-            game.phase = "countdown"
-            game.timer = COUNTDOWN
+            game.phase:set("countdown")
+            game.timer:set(COUNTDOWN)
         end
-    elseif game.phase == "countdown" then
+    elseif game.phase:get() == "countdown" then
         if count(game.players) < MIN_PLAYERS then
-            game.phase = "waiting"
+            game.phase:set("waiting")
             tell("§eNot enough players, the countdown stopped.")
         else
-            game.timer = game.timer - 1
-            if game.timer <= 0 then
+            game.timer:dec()
+            if game.timer:get() <= 0 then
                 startRound()
-            elseif game.timer <= 3 then
-                tell("§e" .. game.timer .. "...")
+            elseif game.timer:get() <= 3 then
+                tell("§e" .. game.timer:get() .. "...")
             end
         end
-    elseif game.phase == "playing" then
-        game.timer = game.timer - 1
-        if game.timer <= 0 then finish(nil) end
+    elseif game.phase:get() == "playing" then
+        game.timer:dec()
+        if game.timer:get() <= 0 then finish(nil) end
     end
-    updateUI()
 end
 
 mc.scheduleRepeating(20, 20, tick)
@@ -343,14 +373,15 @@ local function join(player)
         player:sendMessage("§cThe arena is not set up yet.")
     elseif game.players[player.uuid] then
         player:sendMessage("§eYou have already joined.")
-    elseif game.phase == "playing" or game.phase == "ending" then
+    elseif game.phase:get() == "playing" or game.phase:get() == "ending" then
         player:sendMessage("§eA round is in progress, try again in a moment.")
     else
         game.players[player.uuid] = player
         bar:addPlayer(player)
         teleport(player, config.lobby)
         tell("§a" .. player.name .. " §7joined the arena (" .. count(game.players) .. ")")
-        updateUI()
+        playerCount:set(count(game.players))
+        showUI(player)
     end
 end
 
@@ -361,6 +392,7 @@ local function leave(player)
         eliminate(player, nil)
     end
     game.players[uuid] = nil
+    playerCount:set(count(game.players))
     game.kills[uuid] = nil
     hideUI(player)
     player:sendMessage("§7You left the arena.")
@@ -400,7 +432,7 @@ mc.on("entity.death", function(e)
     e:cancel()
     player.health = player.maxHealth
     player.fireTicks = 0
-    if game.phase == "playing" then
+    if game.phase:get() == "playing" then
         eliminate(player, e.attacker and game.players[e.attacker.uuid])
     end
 end, { priority = "high" })
@@ -441,7 +473,7 @@ local function buildRegion()
 
     -- Walking (or being knocked) out of the arena counts as losing.
     region:on("leave", function(e)
-        if e.player and game.phase == "playing" and game.alive[e.player.uuid] then
+        if e.player and game.phase:get() == "playing" and game.alive[e.player.uuid] then
             e.player:sendMessage("§cYou left the arena!")
             eliminate(e.player, nil)
         end
@@ -450,7 +482,7 @@ local function buildRegion()
     -- Nobody else walks in during a round.
     region:on("enter", function(e)
         local player = e.player
-        if player and game.phase == "playing" and not game.alive[player.uuid]
+        if player and game.phase:get() == "playing" and not game.alive[player.uuid]
             and not player:hasPermission(ADMIN) then
             teleport(player, config.lobby)
             player:sendMessage("§eA round is in progress.")
@@ -474,39 +506,41 @@ local function corner(ctx, key)
     ctx.player:sendMessage("Corner " .. key .. " set" .. ready)
 end
 
-register("arena pos1", function(ctx) corner(ctx, "pos1") end, ADMIN)
-register("arena pos2", function(ctx) corner(ctx, "pos2") end, ADMIN)
+local arena = register { "arena" }
 
-register("arena addspawn", function(ctx)
+arena:sub { "pos1", permission = ADMIN, run = function(ctx) corner(ctx, "pos1") end }
+arena:sub { "pos2", permission = ADMIN, run = function(ctx) corner(ctx, "pos2") end }
+
+arena:sub { "addspawn", permission = ADMIN, run = function(ctx)
     local spawns = config.spawns
     spawns[#spawns + 1] = here(ctx.player)
     ctx.player:sendMessage("Spawn point #" .. #spawns .. " added.")
-end, ADMIN)
+end }
 
-register("arena clearspawns", function(ctx)
+arena:sub { "clearspawns", permission = ADMIN, run = function(ctx)
     config.spawns = {}
     ctx.player:sendMessage("All spawn points removed.")
-end, ADMIN)
+end }
 
-register("arena setlobby", function(ctx)
+arena:sub { "setlobby", permission = ADMIN, run = function(ctx)
     config.lobby = here(ctx.player)
     ctx.player:sendMessage("Lobby set.")
-end, ADMIN)
+end }
 
-register("arena setleaderboard", function(ctx)
+arena:sub { "setleaderboard", permission = ADMIN, run = function(ctx)
     config.leaderboard = here(ctx.player)
     spawnLeaderboard()
     ctx.player:sendMessage("Leaderboard placed.")
-end, ADMIN)
+end }
 
-register("arena join", function(ctx) join(ctx.player) end)
-register("arena leave", function(ctx) leave(ctx.player) end)
-register("arena kit", function(ctx) kitMenu:open(ctx.player) end)
+arena:sub { "join", run = function(ctx) join(ctx.player) end }
+arena:sub { "leave", run = function(ctx) leave(ctx.player) end }
+arena:sub { "kit", run = function(ctx) kitMenu:open(ctx.player) end }
 
-register("arena stats [<target:player>]", function(ctx, target)
-    local player = target or ctx.player
+arena:sub { "stats [<target:player>]", run = function(ctx)
+    local player = ctx.args.target or ctx.player
     local s = stats(player)
     ctx.player:sendMessage(string.format(
         "§6%s§7: %d wins, %d kills, %d deaths in %d games",
         player.name, s.wins, s.kills, s.deaths, s.games))
-end)
+end }

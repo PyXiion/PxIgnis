@@ -28,6 +28,21 @@ player.sidebar = { lines = { "Line 1", "Line 2" } }
 player.sidebar = { visible = false }
 ```
 
+Title and lines accept [refs and functions](/libraries/ref#binding-to-sidebars-holograms-and-more). Only a changed line is resent.
+
+```lua
+local kills = ref.new(0)
+player.sidebar = {
+  title = "Arena",
+  lines = {
+    "Round 3",
+    format.computed("Kills: {}", { kills }),   -- a computed ref
+    function() return "HP: " .. math.floor(player.health) end, -- a function, wrapped in ref.computed
+  },
+}
+kills:inc()
+```
+
 ### `player.sidebar = nil`
 
 Destroys the sidebar.
@@ -44,13 +59,13 @@ Reading `player.sidebar` returns a sidebar object:
 
 **type:** `string`
 
-Current title. Assign to update.
+Current title. Accepts a string, a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more).
 
 ### `sb.lines`
 
 **type:** `table`
 
-Lines array (strings).
+Lines array (strings). Accepts a table of strings, refs and functions (one per line), or a ref or function that yields a table of strings.
 
 ### `sb.visible`
 
@@ -66,10 +81,15 @@ Number of lines. Read-only.
 
 ### `sb:setLine(n, text)`
 
-Sets or updates a specific line (1‑indexed).
+Sets a specific line (1-indexed) to a string, or binds it to a ref or function.
 
 - `n` (`number`) — Line index
-- `text` (`string`) — Line text
+- `text` (`string|Ref|function`) — Line text
+
+### `sb:watch(fn)`
+
+Calls `fn(new, old)` after the title or lines change; both are `{ title = string, lines = string[] }`. Returns a
+function that disconnects the listener. A [`ref.track`](/libraries/ref) container.
 
 ### `sb:show()`
 
@@ -96,4 +116,4 @@ sb:destroy()
 
 ## Lifetime
 
-Sidebars are auto-destroyed on player disconnect and `/ignis reload`.
+Sidebars are auto-destroyed on player disconnect and `/ignis reload`. Their bindings end with them.

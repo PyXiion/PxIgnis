@@ -11,12 +11,14 @@ import net.minecraft.world.scores.DisplaySlot
 import net.minecraft.world.scores.Objective
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.network.chat.Component
-import ru.pyxiion.luanova.vm2.LuaError
+import ru.pyxiion.luanova.vm2.LuaFunction
 import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.manager.SidebarManager
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.api.util.metaTable
+import ru.pyxiion.ignis.toLuaArray
 import ru.pyxiion.ignis.unwrap
 import java.util.Optional
 
@@ -42,11 +44,51 @@ class SidebarWrapper(val player: ServerPlayer, initialTitle: String) {
         )
     }
 
-    fun toLuaValue(): LuaValue {
-        return wrapObject(MetaTableRegistry.SIDEBAR, "sidebar", this)
+    private val reactive = Reactive("sidebar")
+    private val lua: LuaTable = wrapObject(MetaTableRegistry.SIDEBAR, "sidebar", this)
+
+    fun toLuaValue(): LuaValue = lua
+
+    private class Content(val title: String, val lines: List<String>)
+
+    private fun content() = Content(title, lines.entries.sortedBy { it.key }.map { it.value })
+
+    private fun contentTable(c: Content): LuaValue = LuaTable().also {
+        it.rawset("title", LuaValue.valueOf(c.title))
+        it.rawset("lines", c.lines.map(LuaValue::valueOf).toLuaArray())
     }
 
-    fun setTitle(text: String) {
+    /** Runs [block] and tells the `:watch` listeners when it changed the title or the lines. */
+    private fun mutate(block: () -> Unit) {
+        if (!reactive.hasWatchers) return block()
+        val old = content()
+        block()
+        val new = content()
+        if (old.title != new.title || old.lines != new.lines) reactive.fire({ contentTable(new) }, { contentTable(old) })
+    }
+
+    /** `sidebar.title = v`: a string, or a Ref/function the title follows. */
+    fun assignTitle(v: LuaValue) {
+        reactive.textSlot("title", v) { setTitle(it) }
+    }
+
+    /** `sidebar.lines = v`: a table of strings/Refs/functions (one binding per slot), or a Ref/function yielding a table. */
+    fun assignLines(v: LuaValue) {
+        reactive.lineTable(v, { i, s -> setLine(i, s) }, { list ->
+            setLinesRaw(list.withIndex().associate { (i, s) -> i + 1 to s })
+        })
+    }
+
+    /** `sidebar:setLine(n, v)`: replaces whatever drove that slot. */
+    fun assignLine(line: Int, v: LuaValue) {
+        Reactive.checkLine(line, v)
+        reactive.unbind("lines")
+        reactive.text("line:$line", v) { setLine(line, it) }
+    }
+
+    fun watch(fn: LuaFunction): LuaValue = reactive.watch(fn)
+
+    fun setTitle(text: String) = mutate {
         title = text
         objective.displayName = Component.literal(text)
         if (visible) {
@@ -56,23 +98,17 @@ class SidebarWrapper(val player: ServerPlayer, initialTitle: String) {
         }
     }
 
-    fun setLine(line: Int, text: String) {
-        if (line < 1) throw LuaError("Номер строки должен быть >= 1")
+    fun setLine(line: Int, text: String) = mutate {
         val previous = lines.put(line, text)
-        if (!visible || previous == text) return
-        if (previous != null) resendLine(line) else resendLines()
+        if (visible && previous != text) {
+            if (previous != null) resendLine(line) else resendLines()
+        }
     }
 
-    fun setLinesFromTable(table: LuaTable) {
+    private fun setLinesRaw(map: Map<Int, String>) = mutate {
         if (visible) resetAllSlots()
         lines.clear()
-        var i = 1
-        while (true) {
-            val v = table.rawget(i)
-            if (v.isnil()) break
-            if (v.isstring()) lines[i] = v.tojstring()
-            i++
-        }
+        lines.putAll(map)
         if (visible) resendLines()
     }
 
@@ -102,6 +138,7 @@ class SidebarWrapper(val player: ServerPlayer, initialTitle: String) {
     }
 
     internal fun destroyInternals() {
+        reactive.clear()
         if (visible) {
             player.connection.send(
                 ClientboundSetDisplayObjectivePacket(DisplaySlot.SIDEBAR, null as Objective?)
@@ -154,20 +191,16 @@ class SidebarWrapper(val player: ServerPlayer, initialTitle: String) {
         private val BUILT = metaTable<SidebarWrapper> {
             prop(
                 "title",
-                get = { LuaValue.valueOf(title) },
-                set = { v -> if (v.isstring()) setTitle(v.tojstring()) }
+                get = { Reactive.track(lua); LuaValue.valueOf(title) },
+                set = { v -> assignTitle(v) }
             )
             prop(
                 "lines",
                 get = {
-                    val t = LuaTable()
-                    val sorted = lines.entries.sortedBy { it.key }
-                    for ((idx, entry) in sorted.withIndex()) {
-                        t.rawset(idx + 1, LuaValue.valueOf(entry.value))
-                    }
-                    t
+                    Reactive.track(lua)
+                    lines.entries.sortedBy { it.key }.map { LuaValue.valueOf(it.value) }.toLuaArray()
                 },
-                set = { v -> if (v.istable()) setLinesFromTable(v.checktable()) }
+                set = { v -> assignLines(v) }
             )
             prop("visible") { LuaValue.valueOf(visible) }
             prop("lineCount") { LuaValue.valueOf(lines.size) }
@@ -175,8 +208,13 @@ class SidebarWrapper(val player: ServerPlayer, initialTitle: String) {
             method("setLine") { args ->
                 val self = args.arg(1).checktable()
                 val wrapper = self.unwrap<SidebarWrapper>()
-                wrapper.setLine(args.arg(2).checkint(), args.arg(3).checkjstring())
+                wrapper.assignLine(args.arg(2).checkint(), args.arg(3))
                 LuaValue.NIL
+            }
+
+            method("watch") { args ->
+                val wrapper = args.arg(1).checktable().unwrap<SidebarWrapper>()
+                wrapper.watch(args.arg(2).checkfunction())
             }
 
             method("show") { args ->

@@ -151,6 +151,21 @@ object GameEvents {
     }
 
     /**
+     * `player.held_slot`: the selected hotbar slot changes (number keys, the wheel). [from] and [to] are the slots
+     * 0-8 before and after. Returns false when a handler cancelled the change. Nothing is built unless a handler listens.
+     */
+    @JvmStatic
+    fun heldSlot(player: ServerPlayer, from: Int, to: Int): Boolean {
+        val b = bus ?: return true
+        if (!b.hasHandlers("player.held_slot")) return true
+        return !b.post("player.held_slot") {
+            it["player"] = PlayerWrap.wrap(player)
+            it["from"] = LuaValue.valueOf(from)
+            it["to"] = LuaValue.valueOf(to)
+        }.cancelled
+    }
+
+    /**
      * `player.container_click`: a click in any open menu, before vanilla applies it. Called by
      * [ru.pyxiion.ignis.api.manager.ContainerManager.shouldAllowClick] for every menu, the player's own inventory
      * included. `e.slot` is 1-based and nil outside the window; the other fields are documented in events.md.

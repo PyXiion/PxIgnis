@@ -1,11 +1,23 @@
 -- Smoke-скрипт: положить в config/ignis/ пустого сервера, дождаться "[SMOKE] all done" в логе
 -- ("[SMOKE] done" — конец первой фазы, дальше проверки с сущностями и перезагрузкой идут по таймерам).
 -- Каждая строка — OK или FAIL <причина>. Дополняется по мере выполнения пакетов FIX-SPEC.
-local function step(name, fn)
-    local ok, err = pcall(fn)
+-- run(fn) replaces pcall, e.g. with async.task(fn):wait(true); returns ok, err.
+local function step(name, fn, run)
+    local ok, err = (run or pcall)(fn)
     print("[SMOKE] " .. name .. ": " .. (ok and "OK" or ("FAIL " .. tostring(err))))
 end
 local function fails(fn, ...) return not pcall(fn, ...) end
+-- fn(...) must fail with an error whose message contains needle.
+local function expectError(needle, fn, ...)
+    local ok, err = pcall(fn, ...)
+    assert(not ok, "no error")
+    assert(tostring(err):find(needle, 1, true), tostring(err))
+end
+-- mc.execute(cmd) must succeed and return expected.
+local function execOk(cmd, expected)
+    local ok, res = mc.execute(cmd)
+    assert(ok and res == expected, tostring(res))
+end
 
 -- Пакеты (smoke/packages): грузятся до обычных скриптов, зависимости первыми, на каждой перезагрузке заново.
 step("packages: order and pkg: require", function()
@@ -15,18 +27,75 @@ step("packages: order and pkg: require", function()
     assert(require("pkg:smoke_alpha") == require("pkg:smoke_alpha"))
 end)
 step("packages: namespaces are closed", function()
-    local ok, err = pcall(require, "smoke:thing")
-    assert(not ok and tostring(err):find("unknown namespace", 1, true), tostring(err))
-    local ok2, err2 = pcall(require, "pkg:smoke_missing")
-    assert(not ok2 and tostring(err2):find("not installed", 1, true), tostring(err2))
-    local ok3, err3 = pcall(require, "ext:smoke_missing")
-    assert(not ok3 and tostring(err3):find("plugin 'smoke_missing' is not installed", 1, true), tostring(err3))
+    expectError("unknown namespace", require, "smoke:thing")
+    expectError("not installed", require, "pkg:smoke_missing")
+    expectError("plugin 'smoke_missing' is not installed", require, "ext:smoke_missing")
 end)
 
 -- команды и поведения регистрируются только при загрузке скрипта
-register("smokecmd", function(ctx) mc.data.smoke_cmd_ran = true end)
+register { "smokecmd", anySource = true, run = function(ctx) mc.data.smoke_cmd_ran = true end }
 mc.registerBehaviour("smoke_ai", function(self, state) end)
-register("smokechoice <m:choice=да,нет>", function(ctx, m) end)
+register { "smokechoice <m:choice=да,нет>", anySource = true, run = function(ctx) mc.data.smoke_choice = ctx.args.m end }
+
+-- register { ... }: подкоманды, именованные ctx.args, reply/fail, алиасы, асинхронное завершение
+local smokegrp = register { "smokegrp", anySource = true, aliases = { "smkg" } }
+smokegrp:sub { "add <a:int(1,10)> <b:int>", description = "Add two numbers", run = function(ctx)
+    mc.data.smoke_sum = ctx.args.a + ctx.args.b
+    mc.data.smoke_has_player = ctx.player ~= nil
+    ctx:reply("sum " .. mc.data.smoke_sum)
+end }
+smokegrp:sub { "opt [<n:int>]", run = function(ctx) mc.data.smoke_opt = ctx.args.n == nil and "nil" or ctx.args.n end }
+smokegrp:sub { "fail", run = function(ctx) ctx:fail("smoke failure") end }
+smokegrp:sub { "playeronly", anySource = false, run = function(ctx) mc.data.smoke_playeronly_ran = true end }
+local smoketeam = smokegrp:sub { "team", permission = "px.smoke.team", description = "Teams" }
+smoketeam:sub { "join <name:word>", permission = false, run = function(ctx) mc.data.smoke_team = ctx.args.name end }
+smoketeam:sub { "leave", run = function(ctx) mc.data.smoke_team = nil end }
+register { "smokeasync", anySource = true, run = function(ctx)
+    require("async").sleep(2)
+    mc.data.smoke_async = "resumed"
+    ctx:fail("smoke late failure")
+end }
+register { "smokesuggest <kit:word>", anySource = true,
+    suggest = { kit = function(ctx) return { "a", "b" } end }, run = function() end }
+
+-- ошибки регистрации: бросаются при загрузке, ничего не регистрируют
+local function registerFails(what, needle, tbl)
+    step("register error: " .. what, function() expectError(needle, register, tbl) end)
+end
+registerFails("unknown type", "Unknown argument type", { "smokebad <a:nope>", run = function() end })
+registerFails("bad range", "min greater than max", { "smokebad <a:int(5,1)>", run = function() end })
+registerFails("required after optional", "cannot follow optional", { "smokebad [<a:int>] <b:int>", run = function() end })
+registerFails("literal after text", "text argument", { "smokebad <a:text> tail", run = function() end })
+registerFails("duplicate arg name", "more than once", { "smokebad <a:int> <a:int>", run = function() end })
+registerFails("unknown field", "unknown field", { "smokebad", runn = function() end })
+registerFails("reserved alias", "reserved", { "smokeatomic x", aliases = { "stop" }, run = function() end })
+registerFails("reserved alias on a group", "reserved", { "smokeatomic2", aliases = { "stop" } })
+registerFails("literal with an argument's name", "same name", { "smokegrp <add:int>", run = function() end })
+registerFails("bad argument name", "must match", { "smokebad <my arg:int>", run = function() end })
+registerFails("bad literal", "Literal", { "smokebad a>b", run = function() end })
+registerFails("permission true", "permission", { "smokebad", permission = true, run = function() end })
+registerFails("permission empty", "permission", { "smokebad", permission = "", run = function() end })
+registerFails("choice with suggest", "choice", { "smokebad <m:choice=a,b>", suggest = { m = { "a" } }, run = function() end })
+registerFails("too many variants", "expands to more", {
+    "smokebad <a:choice=1,2,3,4,5,6,7,8,9,10,11,12> <b:choice=1,2,3,4,5,6,7,8,9,10,11,12>", run = function() end })
+step("register error: sub under optional arguments", function()
+    local opt = register { "smokeoptparent [<n:int>]", anySource = true, run = function() end }
+    expectError("optional", function() opt:sub { "x", run = function() end } end)
+end)
+step("register error: old positional form", function()
+    expectError("takes", register, "smokebad", function() end)
+end)
+step("register error: aliases on a subcommand", function()
+    expectError("aliases", function() smokegrp:sub { "x", aliases = { "y" } } end)
+end)
+register { "smokeclash <a:int>", anySource = true, run = function() end }
+registerFails("argument type clash between registrations", "both", { "smokeclash <a:word>", run = function() end })
+registerFails("other argument name at one position", "already takes", { "smokeclash <b:int>", run = function() end })
+registerFails("same full path twice", "already registered", { "smokeclash <a:int>", run = function() end })
+step("register error: two suggest sources on a shared node", function()
+    register { "smokeshare <k:word> one", anySource = true, suggest = { k = { "a" } }, run = function() end }
+    expectError("suggestions from two", register, { "smokeshare <k:word> two", suggest = { k = { "b" } }, run = function() end })
+end)
 
 -- Частицы: particle(), world:emit/emitMany и core:particles.
 local function particlePhase(w)
@@ -176,8 +245,7 @@ local function eventPhase(w)
         item:resetComponent("minecraft:max_stack_size")
         assert(item:getComponent("minecraft:max_stack_size") == 64, "reset restores the default")
         assert(fails(function() item:getComponent("minecraft:nope") end), "unknown id")
-        local ok, err = pcall(item.setComponent, item, "minecraft:max_stack_size", "x")
-        assert(not ok and tostring(err):find("max_stack_size", 1, true), tostring(err))
+        expectError("max_stack_size", item.setComponent, item, "minecraft:max_stack_size", "x")
     end)
     step("components: createItem components and shortcuts", function()
         local item = mc.createItem("minecraft:stick", {
@@ -212,8 +280,7 @@ local function eventPhase(w)
         assert(mc.decodeText("plain") == "plain", "string")
     end)
     step("text: invalid table is an error", function()
-        local ok, err = pcall(mc.decodeText, { text = "x", color = "not a colour", bold = "yes" })
-        assert(not ok and tostring(err):find("decodeText", 1, true), tostring(err))
+        expectError("decodeText", mc.decodeText, { text = "x", color = "not a colour", bold = "yes" })
         assert(fails(mc.decodeText, 5), "number accepted")
     end)
     step("world: isSolid / isPassable / hasBlockTag / breakBlock / setBreakProgress", function()
@@ -242,12 +309,10 @@ local function eventPhase(w)
     end)
     step("events: builtin names cannot be emitted", function() assert(fails(mc.emit, "entity.spawn")) end)
     step("events: a pre-1.0 name is an error", function()
-        local ok, err = pcall(mc.on, "entity_spawn", function() end)
-        assert(not ok and tostring(err):find("Did you mean 'entity.spawn'", 1, true), tostring(err))
+        expectError("Did you mean 'entity.spawn'", mc.on, "entity_spawn", function() end)
     end)
     step("events: a custom name without a namespace is an error", function()
-        local ok, err = pcall(mc.on, "smoke_custom", function() end)
-        assert(not ok and tostring(err):find("must be namespaced", 1, true), tostring(err))
+        expectError("must be namespaced", mc.on, "smoke_custom", function() end)
         assert(fails(mc.emit, "smoke_custom"), "emit accepted it")
     end)
     step("events: a namespaced custom event round-trips", function()
@@ -261,8 +326,7 @@ local function eventPhase(w)
         local r = w:createRegion(vec(20, 70, 20), vec(24, 74, 24))
         r:off(r:on("enter", function() end))
         r:off(r:on("smoke:custom", function() end))
-        local ok, err = pcall(r.on, r, "entity_enter", function() end)
-        assert(not ok and tostring(err):find("unknown event 'entity_enter'", 1, true), tostring(err))
+        expectError("unknown event 'entity_enter'", r.on, r, "entity_enter", function() end)
         assert(fails(r.on, r, "smoke_custom", function() end), "bare custom name accepted")
         r:destroy()
     end)
@@ -458,6 +522,30 @@ local function displayPhase(w, mob)
             end)
         end)
     end)
+    step("bindings: boss bar, display text and entity name follow refs", function()
+        local ref, format = require "core:ref", require "core:format"
+        local n, color = ref.new(1), ref.new("red")
+        local bar = mc.createBossBar("x", "white", "progress")
+        bar.title = format.computed("n={}", { n })
+        bar.progress = function() return n:get() / 10 end
+        bar.color = color
+        n:set(5); color:set("green")
+        assert(bar.title == "n=5", bar.title)
+        assert(math.abs(bar.progress - 0.5) < 1e-6, bar.progress)
+        assert(bar.color == "green", bar.color)
+        bar.title = "plain"; n:set(6)
+        assert(bar.title == "plain", "a plain string unbinds")
+        bar:destroy(); n:set(7) -- no binding is left to run
+        local before = #mc.displays()
+        local d = w:display("text", vec(0, 97, 0), { text = format.computed("d={}", { n }), viewers = "manual" })
+        n:set(8); d:remove(); n:set(9)
+        mob.customName = format.computed("hp {}", { n })
+        assert(mob.customName == "hp 9", mob.customName)
+        n:set(10); assert(mob.customName == "hp 10", mob.customName)
+        mob.customName = nil; n:set(11)
+        assert(mob.customName == nil, "nil clears the name and unbinds")
+        assert(#mc.displays() == before, "display left behind")
+    end)
     step("ui3d: panel builds, reacts and removes", function()
         local ref, ui = require "core:ref", require "core:ui3d"
         local before = #mc.displays()
@@ -468,26 +556,48 @@ local function displayPhase(w, mob)
                 ui.text { id = "t", function() return "Score: " .. score:get() end },
                 ui.bar { value = function() return score:get() / 10 end },
                 ui.row { gap = 0.05,
-                    ui.button { "+1", onClick = function() score:update(function(n) return n + 1 end) end },
+                    ui.button { "+1", onClick = function() score:inc() end },
                     ui.button { "Exit", style = "danger", disabled = function() return score:get() < 10 end },
                     ui.toggle { value = flag },
-                    ui.icon("minecraft:apple"),
+                    ui.item("minecraft:apple"),
                     ui.icon "gem",
                     ui.icon { sprite = "minecraft:block/stone", atlas = "minecraft:blocks" },
                     ui.icon { head = "Steve", hat = true },
                     ui.icon { item = "minecraft:diamond", model = true },
-                    ui.text { "Price: ", ui.icon "coin", ui.icon "minecraft:apple", " 10" },
+                    ui.text { "Price: ", ui.icon "coin", ui.item "minecraft:apple", " 10" },
                 },
+                ui.text { id = "tpl", "Total {n}", args = { n = score } },
                 ui.show(flag, ui.text("shown")),
-                ui.each({ "a", "b" }, function(item) return ui.text(item) end),
+                ui.each({ "a", "b" }, function(item) return item end, function(item) return ui.text(item) end),
             },
         }
         assert(#mc.displays() > before + 14, "panel displays missing")
         score:set(10)
         flag:set(true)
         assert(p:get("t").p.text == "Score: 10")
+        assert(p:get("tpl").p.text == "Total 10", p:get("tpl").p.text)
         p:remove()
         assert(#mc.displays() == before, "panel displays left behind")
+    end)
+    step("ui3d: list shows the window of its scroll Ref, the scrollbar follows", function()
+        local ref, ui = require "core:ref", require "core:ui3d"
+        local before = #mc.displays()
+        local items, offset = ref.new({ "a", "b", "c", "d", "e" }), ref.new(0)
+        local p = ui.panel { at = vec(0, 96, 4), facing = "north", width = 2, world = w } {
+            ui.row { gap = 0.05,
+                ui.list { id = "l", rows = 2, items = items, scroll = offset,
+                    render = function(item) return ui.text { id = "r" .. item, item } end },
+                ui.scrollbar { id = "sb", scroll = offset, total = function() return #items:get() end, rows = 2 },
+            },
+        }
+        assert(p:get("ra") and p:get("rb") and not p:get("rc"), "first window")
+        offset:set(3)
+        assert(p:get("rd") and p:get("re") and not p:get("rb"), "window moved")
+        assert(offset:get() == 3, "offset clamped to the last window")
+        local bar = p:get("sb").children[2].children
+        assert(bar[1].p.grow == 3 and bar[3].p.grow == 0, "scrollbar spacers follow the offset")
+        p:remove()
+        assert(#mc.displays() == before, "list displays left behind")
     end)
     persist = w:display("text", vec(0, 95, 0), { text = "persist", viewers = "manual" })
     mc.data.smoke_display_persist = true
@@ -541,6 +651,20 @@ local function entityPhase(w)
         assert(holo.opacity == 200, "opacity=" .. tostring(holo.opacity))
         assert(holo.shadow == true, "shadow")
     end)
+    step("hologram: ref-bound text and lines", function()
+        local ref, format = require "core:ref", require "core:format"
+        local n = ref.new(1)
+        local h = w:spawnHologram(vec(0, 85, 0), "x")
+        h.text = format.computed("n={n}", { n = n })
+        assert(h.text == "n=1"); n:set(2); assert(h.text == "n=2", h.text)
+        h.lines = { "a", function() return "n" .. n:get() end }
+        assert(h.text == "a\nn2", h.text); n:set(3); assert(h.text == "a\nn3", h.text)
+        local seen
+        h:watch(function(new) seen = new end)
+        n:set(4); assert(seen == "a\nn4", tostring(seen))
+        h.text = "plain"; n:set(5); assert(h.text == "plain", h.text)
+        h:destroy()
+    end)
     step("hologram: manager hands out the same table", function() assert(mc.holograms()[1] == holo) end)
     step("hologram: failed options leave nothing behind", function()
         local before = #mc.holograms()
@@ -561,8 +685,7 @@ local function entityPhase(w)
     end)
     mc.schedule(10, function()
         step("hologram: exactly one tagged display", function()
-            local ok, n = mc.execute("execute if entity @e[type=text_display,tag=pxignis_hologram]")
-            assert(ok and n == 1, tostring(ok) .. " / " .. tostring(n))
+            execOk("execute if entity @e[type=text_display,tag=pxignis_hologram]", 1)
         end)
         step("hologram: text survives edit", function() holo.text = "x"; assert(holo.text == "x") end)
     end)
@@ -572,6 +695,22 @@ local function entityPhase(w)
         mob:setAI("smoke_ai")
         assert(mob.aiActive, "aiActive")
         assert(mob.tags["pxrp_behaviour:smoke_ai"], "tag missing")
+    end)
+    -- A hologram line bound to a ref stays alive until the reload; the old ref is kept in mc.data so the new state
+    -- can mutate it and check that the old binding no longer runs.
+    mc.schedule(20, function() -- after the tagged-display count above
+        local ref = require "core:ref"
+        local oldRef = ref.new(0)
+        local boundHolo = w:spawnHologram(vec(0, 86, 0), "x")
+        boundHolo.lines = { function()
+            mc.data.smoke_bind_calls = (mc.data.smoke_bind_calls or 0) + 1
+            return "n" .. oldRef:get()
+        end }
+        step("reload: bound hologram line follows its ref", function()
+            oldRef:set(1)
+            assert(boundHolo.text == "n1", boundHolo.text)
+        end)
+        mc.data.smoke_old_ref = oldRef
     end)
     mc.data.smoke_mob = mob.uuid
     mc.data.smoke_cmd_ran = false
@@ -586,8 +725,7 @@ end
 local function parallelPhase(tag, onDone)
     local async = require("async")
     local function astep(name, fn)
-        local ok, err = async.task(fn):wait(true)
-        print("[SMOKE] " .. tag .. name .. ": " .. (ok and "OK" or ("FAIL " .. tostring(err))))
+        step(tag .. name, fn, function(f) return async.task(f):wait(true) end)
     end
     async.task(function()
         astep("parallel: sum", function()
@@ -629,7 +767,7 @@ mc.on("server_start", function()
         w.raining = false
     end)
     step("bossbar", function() local b = mc.createBossBar("t", "red", "progress"); assert(b) end)
-    step("structure-missing", function() local ok = pcall(mc.loadStructure, "nope:nope"); assert(not ok) end)
+    step("structure-missing", function() assert(fails(mc.loadStructure, "nope:nope")) end)
 
     -- 1. реестры: опечатка — ошибка, а не свинья/воздух
     step("registry: fill typo keeps blocks", function()
@@ -668,6 +806,62 @@ mc.on("server_start", function()
         assert(not ok and tostring(res):find("Incorrect argument"), tostring(res))
     end)
 
+    -- 16b. register { ... }: ctx.args, подкоманды, алиасы, fail, консоль и игрок
+    step("commands: sub with named args and a range", function()
+        execOk("smokegrp add 3 4", 1)
+        assert(mc.data.smoke_sum == 7, tostring(mc.data.smoke_sum))
+        assert(mc.data.smoke_has_player == false, "anySource command got a player")
+    end)
+    step("commands: range rejects out of bounds", function()
+        local ok = mc.execute("smokegrp add 11 4")
+        assert(not ok)
+    end)
+    step("commands: optional arg is nil when omitted", function()
+        mc.execute("smokegrp opt")
+        assert(mc.data.smoke_opt == "nil", tostring(mc.data.smoke_opt))
+        mc.execute("smokegrp opt 5")
+        assert(mc.data.smoke_opt == 5, tostring(mc.data.smoke_opt))
+    end)
+    step("commands: nested subcommand", function()
+        mc.execute("smokegrp team join red")
+        assert(mc.data.smoke_team == "red", tostring(mc.data.smoke_team))
+    end)
+    step("commands: alias is an extra root, also for subcommands", function()
+        mc.data.smoke_sum = nil
+        execOk("smkg add 1 2", 1)
+        assert(mc.data.smoke_sum == 3, tostring(mc.data.smoke_sum))
+    end)
+    step("commands: ctx:fail gives result 0 without a script error", function()
+        execOk("smokegrp fail", 0)
+    end)
+    step("commands: players-only command refuses a source without a player", function()
+        execOk("smokegrp playeronly", 0)
+        assert(not mc.data.smoke_playeronly_ran, "ran without a player")
+    end)
+    step("commands: a handle without run lists its subcommands", function()
+        execOk("smokegrp", 1)
+    end)
+    step("commands: choice argument is in ctx.args", function()
+        mc.execute("smokechoice да")
+        assert(mc.data.smoke_choice == "да", tostring(mc.data.smoke_choice))
+    end)
+    step("register after load is rejected", function()
+        expectError("can only be called while scripts load", register, { "smokelate", run = function() end })
+        expectError("can only be called while scripts load", function() smokegrp:sub { "late", run = function() end } end)
+    end)
+    step("commands: failed registration left nothing behind", function()
+        local ok, res = mc.execute("smokeatomic x")
+        assert(not ok and tostring(res):find("Unknown", 1, true), tostring(res))
+    end)
+    step("commands: async handler resumes", function()
+        execOk("smokeasync", 1)
+        mc.schedule(10, function()
+            step("commands: async handler finished and ctx:fail after the yield is not a script error", function()
+                assert(mc.data.smoke_async == "resumed", tostring(mc.data.smoke_async))
+            end)
+        end)
+    end)
+
     mc.schedule(200, function() entityPhase(w) end)
     -- 17. строгие глобальные: чтение необъявленного — ошибка, rawget — проба
     step("strict globals: undefined read fails", function() assert(fails(function() return smoke_undefined_global end)) end)
@@ -691,6 +885,17 @@ mc.on("init", function()
             assert(mob, "mob gone (zombies in world: " .. tostring(zombies) .. ", id " .. tostring(mc.data.smoke_mob) .. ")")
             assert(mob.aiActive, "aiActive false after reload")
             assert(mob.tags["pxrp_behaviour:smoke_ai"], "tag lost")
+        end)
+        step("reload: bindings of the old state no longer run", function()
+            local old = mc.data.smoke_old_ref
+            assert(old, "the old ref was not kept")
+            assert(require("core:ref").isRef(old) and old:peek() == 1, "the old ref did not survive the reload as a ref")
+            local before = mc.data.smoke_bind_calls
+            assert(before and before > 0, "binding never ran")
+            old:set(99)
+            assert(old:peek() == 99, "the change on the old ref is not observable")
+            assert(mc.data.smoke_bind_calls == before, "old binding ran after the reload")
+            assert(#mc.holograms() == 0, "holograms survived the reload")
         end)
         -- The next reload cancels pending async work, so it waits for this phase (each check takes several ticks).
         mc.data.smoke_phase = 3

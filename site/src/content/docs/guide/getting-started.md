@@ -24,9 +24,12 @@ PxIgnis is a Fabric mod that embeds a hot-swappable Lua runtime into your Minecr
 Create `config/ignis/hello.lua`:
 
 ```lua
-register("hello", function(ctx)
-    ctx.player:sendMessage("Hello, " .. ctx.player.name .. "!")
-end)
+register {
+    "hello",
+    run = function(ctx)
+        ctx.player:sendMessage("Hello, " .. ctx.player.name .. "!")
+    end,
+}
 ```
 
 Run `/ignis reload`, then type `/hello` in chat.
@@ -34,7 +37,13 @@ Run `/ignis reload`, then type `/hello` in chat.
 ## Command Structure
 
 ```lua
-register("cmd <name:type> [<name:type>]", handler, permission?)
+register {
+    "cmd <name:type> [<name:type>]",
+    permission = "perm.node", -- optional; without it everyone can run the command
+    run = function(ctx)
+        -- arguments are in ctx.args, by name
+    end,
+}
 ```
 
 | Part                | Meaning                          |

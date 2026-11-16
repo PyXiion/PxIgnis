@@ -51,7 +51,7 @@ function mc.scheduleRepeating(delay, interval, callback) end
 ---@return boolean  -- true if the task was found and removed
 function mc.cancelTask(id) end
 
----@param name string  -- e.g. "minecraft.overworld", "minecraft.the_nether"
+---@param name string  -- e.g. "minecraft:overworld", "minecraft:the_nether"
 ---@return World
 function mc.world(name) end
 

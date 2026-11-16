@@ -112,7 +112,10 @@ local function openShop(player)
     local container = gui:open(player)
 end
 
-register("shop", function(ctx)
-    openShop(ctx.player)
-end)
+register {
+    "shop",
+    run = function(ctx)
+        openShop(ctx.player)
+    end,
+}
 ```

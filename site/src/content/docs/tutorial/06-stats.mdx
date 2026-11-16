@@ -48,31 +48,48 @@ and cleaned up in `leave`:
         stats(killer).kills = stats(killer).kills + 1
 ```
 
-The scoreboard gets three more lines:
+The scoreboard gets three more lines, each backed by a ref in `view`. `kills` is reset in `startRound` and
+counted in `eliminate`; `wins` is set when a round is won:
 
 ```lua
-        local s = stats(player)
+    local mine = {
+        fighting = ref.new(false),
+        kills = ref.new(0),
+        wins = ref.new(stats(player).wins),
+    }
 ```
 
 ```lua
-                "",
-                "Kills this round: §e" .. (game.kills[uuid] or 0),
-                "Wins: §e" .. s.wins,
+            "",
+            format.computed("Kills this round: §e{}", { mine.kills }),
+            format.computed("Wins: §e{}", { mine.wins }),
+```
+
+```lua
+        view[uuid].kills:set(0)
+```
+
+```lua
+        view[killer.uuid].kills:inc()
+```
+
+```lua
+        view[winner.uuid].wins:set(stats(winner).wins)
 ```
 
 ## `/arena stats`
 
-An optional argument in `[...]` is `nil` when it is left out, so `/arena stats` shows your own numbers and
+An optional argument is `nil` in `ctx.args` when it is left out, so `/arena stats` shows your own numbers and
 `/arena stats Steve` someone else's:
 
 ```lua
-register("arena stats [<target:player>]", function(ctx, target)
-    local player = target or ctx.player
+arena:sub { "stats [<target:player>]", run = function(ctx)
+    local player = ctx.args.target or ctx.player
     local s = stats(player)
     ctx.player:sendMessage(string.format(
         "§6%s§7: %d wins, %d kills, %d deaths in %d games",
         player.name, s.wins, s.kills, s.deaths, s.games))
-end)
+end }
 ```
 
 The `player` argument type only accepts players who are online, which is fine here: `player.data` is only

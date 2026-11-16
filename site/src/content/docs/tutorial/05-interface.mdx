@@ -27,6 +27,7 @@ Players are added when they join and removed when they leave:
 ```lua
 local function hideUI(player)
     bar:removePlayer(player)
+    view[player.uuid] = nil
     player.sidebar = nil
 end
 ```
@@ -35,58 +36,114 @@ end
     hideUI(player)
 ```
 
-## Updating it
+## Following the game
 
-`updateUI` sets the bar's text and fill from the phase. `bar.progress` goes from 0 to 1:
+`bar.title` and `bar.progress` take a function (or a [ref](/libraries/ref)) instead of a value. The bar then follows
+whatever the function reads: it runs again when `game.phase`, `game.timer` or `playerCount` or `aliveCount` (refs with the number of players and fighters, defined with the scoreboard below) changes, and the new
+text and fill go out at once. They are set once, when the script loads, and `tick` only changes the refs.
+`bar.progress` goes from 0 to 1:
 
 ```lua
-local function updateUI()
-    local status
-    if game.phase == "waiting" then
-        status = string.format("Waiting for players: %d/%d", count(game.players), MIN_PLAYERS)
-        bar.progress = math.min(1, count(game.players) / MIN_PLAYERS)
-    elseif game.phase == "countdown" then
-        status = string.format("Starting in %d s", game.timer)
-        bar.progress = game.timer / COUNTDOWN
-    elseif game.phase == "playing" then
-        local minutes, seconds = math.floor(game.timer / 60), game.timer % 60
-        status = string.format("Alive: %d · %d:%02d", count(game.alive), minutes, seconds)
-        bar.progress = game.timer / ROUND_TIME
-    else
-        status = "Round over"
-        bar.progress = 1
+bar.title = function()
+    local phase = game.phase:get()
+    if phase == "waiting" then
+        return string.format("Waiting for players: %d/%d", playerCount:get(), MIN_PLAYERS)
+    elseif phase == "countdown" then
+        return string.format("Starting in %d s", game.timer:get())
+    elseif phase == "playing" then
+        local seconds = game.timer:get()
+        return string.format("Alive: %d · %d:%02d", aliveCount:get(), math.floor(seconds / 60), seconds % 60)
     end
-    bar.title = status
+    return "Round over"
+end
+```
+
+```lua
+bar.progress = function()
+    local phase = game.phase:get()
+    if phase == "waiting" then
+        return math.min(1, playerCount:get() / MIN_PLAYERS)
+    elseif phase == "countdown" then
+        return game.timer:get() / COUNTDOWN
+    elseif phase == "playing" then
+        return game.timer:get() / ROUND_TIME
+    end
+    return 1
+end
 ```
 
 `string.format` fills in `%d` (a whole number) and `%02d` (at least two digits, so `4:05` and not `4:5`).
 
-It is called at the end of `tick`, so it refreshes once a second, and after each join so the new player sees
-it at once:
-
-```lua
-    updateUI()
-```
-
 ## The scoreboard
 
 Every player has their own [sidebar](/reference/sidebar-api). Assigning a table to `player.sidebar` creates
-it or updates it; assigning `nil` removes it (see `hideUI` above):
+it; assigning `nil` removes it (see `hideUI` above). A line can be a string, a function or a
+[ref](/libraries/ref): a function or ref keeps that line in sync, and only the line that changes is sent. So the
+sidebar is assigned once, when the player joins, and `tick` never touches it.
+
+What the bar and the sidebar show lives in refs: the number of players and of fighters, and per player whether they are fighting.
 
 ```lua
-    for uuid, player in pairs(game.players) do
-        player.sidebar = {
-            title = "§6§lArena",
-            lines = {
-                game.alive[uuid] and "§aYou are fighting" or "§7You are watching",
-                "Players: §e" .. count(game.players),
-            },
-        }
-    end
+local format = require "core:format"
+```
+
+```lua
+local playerCount = ref.new(0)
+local aliveCount = ref.new(0)
+local view = {} -- uuid -> { fighting }: that player's refs
+```
+
+`showUI` builds the sidebar. The first line is a function: it reads `fighting`, so it runs again when
+`fighting` changes. `format.computed` fills each `{}` with the next value of the list, here a ref, and gives a ref that updates with it:
+
+```lua
+local function showUI(player)
+    local mine = { fighting = ref.new(false) }
+    view[player.uuid] = mine
+    player.sidebar = {
+        title = "§6§lArena",
+        lines = {
+            function() return mine.fighting:get() and "§aYou are fighting" or "§7You are watching" end,
+            format.computed("Players: §e{}", { playerCount }),
+        },
+    }
 end
 ```
 
 `a and b or c` is Lua's short form of "if a then b else c" (as long as `b` is not `false` or `nil`).
+
+`join` calls `showUI`, and `join` and `leave` keep the player count:
+
+```lua
+        playerCount:set(count(game.players))
+        showUI(player)
+```
+
+```lua
+    playerCount:set(count(game.players))
+```
+
+Whoever changes who is fighting sets the refs: `startRound`, `eliminate`, and the end of the round.
+
+```lua
+    aliveCount:set(count(game.alive))
+```
+
+```lua
+        aliveCount:set(0)
+```
+
+```lua
+        view[uuid].fighting:set(true)
+```
+
+```lua
+    view[player.uuid].fighting:set(false)
+```
+
+```lua
+            view[uuid].fighting:set(false)
+```
 
 The sidebar has only two lines for now; the next chapters add kills, wins and the kit.
 

@@ -66,7 +66,7 @@ One flat table, the same for `world:display` and `h:set`. A property of another 
 | `item` | id, item table (`item_model`, ...) or item | `item` kind |
 | `mode` | `none`, `fixed`, `gui`, `ground`, `head`, `firstperson_lefthand`, ... | `item` kind |
 | `block` | block state string, e.g. `minecraft:oak_stairs[facing=north]` | `block` kind |
-| `text` | string (§ codes work) or a text component table | `text` kind |
+| `text` | string (§ codes work), a text component table, or a [ref](/libraries/ref) or function yielding either | `text` kind. A ref or function keeps the text in sync until the display is removed ([binding rules](/libraries/ref#binding-to-sidebars-holograms-and-more)) |
 | `background` | ARGB | `text` kind |
 | `opacity` | 0..255 | `text` kind |
 | `lineWidth`, `align` (`left`/`center`/`right`), `textShadow`, `seeThrough` | | `text` kind |

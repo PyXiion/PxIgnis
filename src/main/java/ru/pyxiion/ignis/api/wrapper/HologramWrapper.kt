@@ -1,14 +1,16 @@
 package ru.pyxiion.ignis.api.wrapper
 
 import ru.pyxiion.ignis.wrapObject
-import net.minecraft.world.entity.Display.BillboardConstraints
 import net.minecraft.world.entity.Display.TextDisplay
 import net.minecraft.network.chat.Component
 import ru.pyxiion.luanova.vm2.LuaError
+import ru.pyxiion.luanova.vm2.LuaFunction
 import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.manager.HologramManager
+import ru.pyxiion.ignis.api.util.Reactive
+import ru.pyxiion.ignis.api.util.TextDisplayFlags
 import ru.pyxiion.ignis.api.util.metaTable
 import ru.pyxiion.ignis.toLuaArray
 import ru.pyxiion.ignis.unwrap
@@ -24,7 +26,48 @@ class HologramWrapper(entity: TextDisplay) {
 
     private val lua: LuaTable = newTable(entity)
 
+    private val reactive = Reactive("hologram")
+
     fun toLuaValue(): LuaValue = lua
+
+    /** Replaces the text and tells the `:watch` listeners (new, old) when it differs. */
+    private fun setText(text: String) {
+        val old = entity.text.string
+        if (old == text) return
+        entity.text = Component.literal(text)
+        reactive.fire({ LuaValue.valueOf(text) }, { LuaValue.valueOf(old) })
+    }
+
+    private fun lineList(): MutableList<String> = entity.text.string.split("\n").toMutableList()
+
+    private fun setLineRaw(index: Int, text: String) {
+        val lines = lineList()
+        while (lines.size < index) lines.add("")
+        lines[index - 1] = text
+        setText(lines.joinToString("\n"))
+    }
+
+    /** `hologram.text = v`: a string, or a Ref/function the text follows. */
+    fun assignText(v: LuaValue) {
+        if (Reactive.isTextSource(v)) reactive.unbindPrefix("line")
+        reactive.textSlot("text", v) { setText(it) }
+    }
+
+    /** `hologram.lines = v`: a table of strings/Refs/functions (one binding per line), or a Ref/function yielding a table. */
+    fun assignLines(v: LuaValue) {
+        reactive.unbind("text")
+        reactive.lineTable(v, { i, s -> setLineRaw(i, s) }, { setText(it.joinToString("\n")) })
+    }
+
+    /** `hologram:setLine(n, v)`: replaces whatever drove that line. */
+    fun assignLine(index: Int, v: LuaValue) {
+        Reactive.checkLine(index, v)
+        reactive.unbind("lines")
+        reactive.unbind("text")
+        reactive.text("line:$index", v) { setLineRaw(index, it) }
+    }
+
+    fun watch(fn: LuaFunction): LuaValue = reactive.watch(fn)
 
     internal fun rebind(newEntity: TextDisplay) {
         entity = newEntity
@@ -32,6 +75,7 @@ class HologramWrapper(entity: TextDisplay) {
     }
 
     internal fun destroyInternals() {
+        reactive.clear()
         if (!entity.isRemoved) entity.discard()
     }
 
@@ -56,36 +100,35 @@ class HologramWrapper(entity: TextDisplay) {
 
                 prop(
                     "text",
-                    get = { LuaValue.valueOf(text.string) },
-                    set = { v -> text = Component.literal(v.tojstring()) }
+                    get = { track(this); LuaValue.valueOf(text.string) },
+                    set = { v -> assignText(this, v) }
                 )
                 prop(
                     "lines",
                     get = {
+                        track(this)
                         text.string.split("\n").map(LuaValue::valueOf).toLuaArray()
                     },
-                    set = { v ->
-                        val ct = v.checktable()
-                        val list = mutableListOf<String>()
-                        var i = 1
-                        while (true) {
-                            val el = ct.rawget(i)
-                            if (el.isnil()) break
-                            if (el.isstring()) list.add(el.tojstring())
-                            i++
-                        }
-                        text = Component.literal(list.joinToString("\n"))
-                    }
+                    set = { v -> assignLines(this, v) }
                 )
                 prop(
                     "alignment",
                     get = { LuaValue.valueOf(TextDisplay.getAlign(flags).serializedName) },
-                    set = { v -> setAlignment(this, parseAlignment(v.tojstring())) }
+                    set = { v ->
+                        val align = TextDisplayFlags.parseAlign(v.tojstring()) {
+                            LuaError("Неизвестное выравнивание '$it' (допустимо: left, center, right)")
+                        }
+                        TextDisplayFlags.setAlign(this, align)
+                    }
                 )
                 prop(
                     "billboard",
                     get = { LuaValue.valueOf(billboardConstraints.serializedName) },
-                    set = { v -> billboardConstraints = parseBillboard(v.tojstring()) }
+                    set = { v ->
+                        billboardConstraints = TextDisplayFlags.parseBillboard(v.tojstring()) {
+                            LuaError("Неизвестный billboard '$it' (допустимо: fixed, vertical, horizontal, center)")
+                        }
+                    }
                 )
                 prop(
                     "lineWidth",
@@ -104,17 +147,13 @@ class HologramWrapper(entity: TextDisplay) {
                 )
                 prop(
                     "shadow",
-                    get = {
-                        LuaValue.valueOf((flags.toInt() and TextDisplay.FLAG_SHADOW.toInt()) != 0)
-                    },
-                    set = { v -> setFlag(this, TextDisplay.FLAG_SHADOW, v.toboolean()) }
+                    get = { LuaValue.valueOf(TextDisplayFlags.hasShadow(this)) },
+                    set = { v -> TextDisplayFlags.setShadow(this, v.toboolean()) }
                 )
                 prop(
                     "seeThrough",
-                    get = {
-                        LuaValue.valueOf((flags.toInt() and TextDisplay.FLAG_SEE_THROUGH.toInt()) != 0)
-                    },
-                    set = { v -> setFlag(this, TextDisplay.FLAG_SEE_THROUGH, v.toboolean()) }
+                    get = { LuaValue.valueOf(TextDisplayFlags.hasSeeThrough(this)) },
+                    set = { v -> TextDisplayFlags.setSeeThrough(this, v.toboolean()) }
                 )
                 prop(
                     "glowing",
@@ -123,16 +162,14 @@ class HologramWrapper(entity: TextDisplay) {
                 )
 
                 method("setLine") { args ->
-                    val self = args.arg(1).checktable()
-                    val e = self.unwrap<TextDisplay>()
-                    val idx = args.arg(2).checkint()
-                    val newText = args.arg(3).checkjstring()
-                    if (idx < 1) throw LuaError("Номер строки должен быть >= 1")
-                    val lines = e.text.string.split("\n").toMutableList()
-                    while (lines.size < idx) lines.add("")
-                    lines[idx - 1] = newText
-                    e.text = Component.literal(lines.joinToString("\n"))
+                    val e = args.arg(1).checktable().unwrap<TextDisplay>()
+                    owner(e).assignLine(args.arg(2).checkint(), args.arg(3))
                     LuaValue.NIL
+                }
+
+                method("watch") { args ->
+                    val e = args.arg(1).checktable().unwrap<TextDisplay>()
+                    owner(e).watch(args.arg(2).checkfunction())
                 }
 
                 method("destroy") { args ->
@@ -145,50 +182,28 @@ class HologramWrapper(entity: TextDisplay) {
             }
         }
 
+        /** The script-owned hologram of [e]; reactive features need one (a text display found by other means has none). */
+        private fun owner(e: TextDisplay): HologramWrapper =
+            HologramManager.get(e.uuid) ?: throw LuaError("this text display is not a script-owned hologram")
+
+        private fun track(e: TextDisplay) {
+            HologramManager.get(e.uuid)?.let { Reactive.track(it.toLuaValue()) }
+        }
+
+        private fun assignText(e: TextDisplay, v: LuaValue) {
+            val owner = HologramManager.get(e.uuid)
+            if (owner != null) owner.assignText(v) else e.text = Component.literal(v.checkjstring())
+        }
+
+        private fun assignLines(e: TextDisplay, v: LuaValue) {
+            val owner = HologramManager.get(e.uuid)
+            if (owner != null) { owner.assignLines(v); return }
+            val list = Reactive.elements(v.checktable()).filter { it.isstring() }.map { it.tojstring() }
+            e.text = Component.literal(list.joinToString("\n"))
+        }
+
         fun initMeta(meta: LuaTable) {
             BUILT.apply(meta)
-        }
-
-        private fun parseAlignment(s: String): TextDisplay.Align = when (s) {
-            "left" -> TextDisplay.Align.LEFT
-            "right" -> TextDisplay.Align.RIGHT
-            "center" -> TextDisplay.Align.CENTER
-            else -> throw LuaError("Неизвестное выравнивание '$s' (допустимо: left, center, right)")
-        }
-
-        private fun parseBillboard(s: String): BillboardConstraints = when (s) {
-            "fixed" -> BillboardConstraints.FIXED
-            "vertical" -> BillboardConstraints.VERTICAL
-            "horizontal" -> BillboardConstraints.HORIZONTAL
-            "center" -> BillboardConstraints.CENTER
-            else -> throw LuaError("Неизвестный billboard '$s' (допустимо: fixed, vertical, horizontal, center)")
-        }
-
-        private fun setFlag(e: TextDisplay, flag: Byte, value: Boolean) {
-            val current = e.flags.toInt()
-            val newFlags = if (value) {
-                current or flag.toInt()
-            } else {
-                current and flag.toInt().inv()
-            }
-            e.flags = newFlags.toByte()
-        }
-
-        private fun setAlignment(e: TextDisplay, alignment: TextDisplay.Align) {
-            val current = e.flags.toInt()
-            val cleared = current and
-                    (TextDisplay.FLAG_ALIGN_LEFT.toInt().inv()) and
-                    (TextDisplay.FLAG_ALIGN_RIGHT.toInt().inv())
-            val updated = when (alignment) {
-                TextDisplay.Align.LEFT ->
-                    cleared or TextDisplay.FLAG_ALIGN_LEFT.toInt()
-
-                TextDisplay.Align.RIGHT ->
-                    cleared or TextDisplay.FLAG_ALIGN_RIGHT.toInt()
-
-                TextDisplay.Align.CENTER -> cleared
-            }
-            e.flags = updated.toByte()
         }
     }
 }

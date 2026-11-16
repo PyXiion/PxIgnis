@@ -3,6 +3,261 @@ title: Changelog
 description: Release history for PxIgnis.
 ---
 
+## Unreleased
+
+### Breaking
+
+- **`register(syntax, handler, permission)` is removed.** Commands are described by one table and handlers read
+  `ctx.args.<name>` instead of positional parameters. A command is player-only unless it sets `anySource = true`, and a `text` argument must be the last element of a
+  syntax. See
+  [docs/commands.md](https://github.com/PyXiion/PxIgnis/blob/main/docs/commands.md).
+
+  ```lua
+  -- before
+  register("kick <target:player> [<reason:text>]", function(ctx, target, reason) ... end, "px.ignis.mod")
+  -- after
+  register { "kick <target:player> [<reason:text>]", permission = "px.ignis.mod",
+    run = function(ctx) local target, reason = ctx.args.target, ctx.args.reason end }
+  ```
+- **The `float` command argument type is removed.** Use `double`; `int(min,max)` and `double(min,max)` take ranges.
+- **`ui.text` and `ui.button` take `core:format` templates, not `string.format`.** Every string in the content is a
+  template, so literal braces are written `{{` and `}}`. A Ref or function as the content is shown as it is.
+
+  ```lua
+  -- before
+  ui.text("HP: %s", hp)
+  -- after
+  ui.text("HP: {hp}", { hp = hp })
+  ui.text { "HP: {hp}", args = { hp = hp } }
+  ```
+- **`core:format` docs and stubs match the code.** `format(template)` returns `render(args)`, and the broadcast helper
+  is `format.broadcast(template)`, not `broadcastFormat`. `core:simple` is used as `simple.register(...)` with the
+  player available as `p`.
+
+  ```lua
+  -- before
+  local fireball = broadcastFormat("*{p.name} throws a fireball at {t.name}*")
+  -- after
+  local fireball = format.broadcast("*{p.name} throws a fireball at {t.name}*")
+  ```
+- **`core:format` placeholders unwrap Refs and functions.** A path segment that is a Ref or function is read, so a Ref
+  or function held in `args` shows its value instead of `table: 0x...`.
+
+  ```lua
+  -- before: "Kills: table: 0x..."
+  -- after:  "Kills: 3"
+  format("Kills: {kills}")({ kills = ref.new(3) })
+  ```
+- **`core:ref` is implemented in Kotlin.** Effects, computed refs and bindings end on script reload, and ref tables no
+  longer expose `value` and `watchers` fields.
+
+  ```lua
+  -- before
+  print(hp.value)
+  -- after
+  print(hp:get())
+  ```
+
+- **The `hover` and `press` modes of `core:ui3d` are removed.** Hover and press looks are always per viewer: a player sees
+  them on an overlay of their own (a per-player panel restyles its own widget), and sounds play to that player. The
+  `hover` and `press` options of `ui.panel` and the `hover` and `press` props of widgets are gone.
+
+  ```lua
+  -- before
+  ui.panel { at = pos, hover = "shared", press = "shared" } { ui.button "Go" }
+  -- after
+  ui.panel { at = pos } { ui.button "Go" }
+  ```
+- **`ui.icon` takes a theme icon name positionally.** A string with `:` is no longer an item id. Items are `ui.item`
+  and heads are `ui.head`.
+
+  ```lua
+  -- before
+  ui.icon "minecraft:diamond"
+  ui.icon { head = player }
+  -- after
+  ui.item "minecraft:diamond"
+  ui.head(player)
+  ```
+- **The toggle has no `press` style state.** Its press look never showed. The built-in `toggle` style keeps `hover` and
+  `disabled`, and the press sound.
+- **`ui.each` takes a key function.** `ui.each(list, keyFn, fn)`: `keyFn(item, index)` gives the key of each entry, and
+  `fn` builds the node of a key once. The two-argument form is removed.
+
+  ```lua
+  -- before
+  ui.each(names, function(name) return ui.text(name) end)
+  -- after
+  ui.each(names, function(name) return name end, function(name) return ui.text(name) end)
+  ```
+
+### Added
+
+- **`register { ... }` command table.** The syntax string is the first element, everything else is a named field
+  (`run`, `description`, `permission`, `aliases`, `cooldown`, `anySource`, `suggest`). Arguments are `ctx.args.<name>`; omitted
+  optionals are `nil`. See [docs/commands.md](https://github.com/PyXiion/PxIgnis/blob/main/docs/commands.md).
+
+  ```lua
+  register { "give <target:player> <count:int(1,64)>", permission = "px.ignis.admin",
+    run = function(ctx) ctx.args.target:sendMessage("x" .. ctx.args.count) end }
+  ```
+- **Command handles and subcommands.** `register` returns a handle; `handle:sub { ... }` adds a subcommand (nested
+  too) that inherits `permission`, `cooldown`, `anySource` and the parent's aliases. Each handle checks its own
+  permission, so an open subcommand does not open its restricted parent.
+
+  ```lua
+  local arena = register { "arena", permission = "px.ignis.admin", aliases = { "a" } }
+  arena:sub { "pos1", run = function(ctx) ... end }
+  arena:sub { "join", permission = false, run = joinHandler }   -- /arena join, /a join: everyone
+  ```
+- **Generated command help.** A handle without `run` that has subcommands lists the subcommands the sender may use
+  when typed bare. `description` is the text after each one.
+
+  ```lua
+  local arena = register { "arena" }
+  arena:sub { "join", description = "Join the arena", run = joinHandler }
+  -- /arena  ->  /arena join — Join the arena
+  ```
+- **`ctx:reply` and `ctx:fail`.** `ctx:reply(text)` sends to the command source. `ctx:fail(text)` ends the
+  handler with a red message and command result 0 and refunds the cooldown; it is not a script error, also after an
+  `async` yield.
+
+  ```lua
+  run = function(ctx)
+    if not arenaOpen then ctx:fail("The arena is closed") end
+    ctx:reply("Joined")
+  end
+  ```
+- **Command options `aliases`, `cooldown`, `anySource`.** Aliases are extra root literals, `cooldown` is seconds per
+  player and handle (cleared on reload), `anySource = true` lets sources without a player run the command (console,
+  command block, function) and `ctx.player` is then `nil`.
+
+  ```lua
+  register { "ping", aliases = { "p" }, cooldown = 3, anySource = true,
+    run = function(ctx) ctx:reply("pong") end }
+  ```
+- **Command `suggest`.** Completions per argument from a list, a `core:ref` Ref or a `function(ctx)`, evaluated when
+  the player completes. A function gets the typed text as `ctx.typed` and filters itself; at most 100 entries are sent.
+
+  ```lua
+  local kits = ref.new({ "knight", "archer" })
+  register { "kit <name:word>", suggest = { name = kits }, run = function(ctx) ... end }
+  register { "warp <name:word>", suggest = { name = function(ctx) return db.searchWarps(ctx.typed, 20) end }, run = ... }
+  ```
+- **More argument types and ranges.** `players` and `entities` (Lua gets a list), `item`, `block`, `vec3`, `time`
+  (ticks), `dimension`, `gamemode`, `uuid`, and `int(min,max)`, `double(min,max)`.
+
+  ```lua
+  register { "tp <who:players> <to:vec3>", run = function(ctx) for _, p in ipairs(ctx.args.who) do ... end end }
+  ```
+- **Registration-time command errors.** An unknown type or field, a bad or duplicate argument name, a conflict
+  between registrations at one position, a required argument after an optional one, anything after a `text`
+  argument, `aliases` on a subcommand and a reserved or taken root throw at load and register nothing; `register`
+  and `sub` after load are errors too. Player-facing command messages are English.
+- **Reactive sidebar and hologram text.** `sidebar.title`, `sidebar.lines`, `hologram.text` and `hologram.lines`
+  accept Refs and functions (per line, or a Ref yielding a table of lines), and a change updates only its slot.
+  `Sidebar` and `Hologram` also work as `ref.track` containers with `:watch(fn)`; reload, `destroy()` and owner
+  disconnect end every binding. See [Sidebar](/reference/sidebar-api) and [Hologram](/reference/hologram-api).
+
+  ```lua
+  local players = ref.new(0)
+  holo.text = format.computed("Online: {n}", { n = players })
+  players:inc()   -- the text follows
+  ```
+- **Reactive boss bar, display and entity name.** Boss bar `title`, `progress`, `color` and `style`, display `text` and
+  entity `customName` accept Refs and functions. All of them end on removal, disconnect and reload. See
+  [BossBar](/reference/bossbar-api), [Display](/reference/display-api) and [Entity](/reference/entity-api).
+
+  ```lua
+  bar.title    = format.computed("Alive: {} · {}", { alive, timeLeft })
+  bar.progress = function() return timer:get() / ROUND_TIME end
+  label:set { text = format.computed("{} online", { online }) }
+  mob.customName = format.computed("§c{} HP", { hp })
+  ```
+- **Persistent action bar.** `player.actionBar` is a slot (string, Ref or function) that is re-sent every 40 ticks
+  while set, and it ends on disconnect and reload. `sendActionBar` stays a one-shot send. See
+  [Player](/reference/player-api).
+
+  ```lua
+  player.actionBar = format.computed("Mana: {}", { mana })
+  player.actionBar = nil
+  ```
+- **Positional placeholders.** `core:format` templates accept `{}` (the next positional arg) and `{N}` (`args[N]`).
+  See [format](/libraries/format).
+
+  ```lua
+  format("{2} killed {1}")({ "Alex", "Steve" })   -- "Steve killed Alex"
+  format("{}/{}")({ 3, 4 })                         -- "3/4"
+  ```
+- **`format.computed(template, args)`** returns a read-only computed string that follows the Refs its placeholders
+  read; `{{` and `}}` escape braces. See [format](/libraries/format).
+
+  ```lua
+  local ref = require "core:ref"
+  local kills = ref.new(0)
+  player.sidebar = { lines = {
+    format.computed("Kills: {kills} ({p.name})", { kills = kills, p = player }),
+  }}
+  kills:inc()   -- the sidebar line follows
+  ```
+- **Ref shortcuts.** `r:inc(n?)`, `r:dec(n?)`, `r:mul(n)`, `r:div(n)`, `r:append(s)` and `r:toggle()` are shortcuts for
+  common `update` calls. They check the value type and raise a clear error on a mismatch. See [ref](/libraries/ref).
+
+  ```lua
+  local score, name, open = ref.new(0), ref.new("Ann"), ref.new(false)
+  score:inc()          -- 1
+  score:mul(10)        -- 10
+  name:append("!")     -- "Ann!"
+  open:toggle()        -- true
+  ```
+- **`style` is a bound prop of widgets.** It takes a name, a `Ref` or a function, like other props. A name that is neither
+  the widget's kind nor a theme style is a script error, `ui3d: unknown style 'x'`, when it binds or changes.
+
+  ```lua
+  local skin = ref.new("danger")
+  ui.button { "Exit", style = skin }
+  ```
+- **`ui.item` and `ui.head`.** Shorthands for `ui.icon { item = id }` and `ui.icon { head = player }`. Both take a props
+  table whose first entry is the id or the player.
+
+  ```lua
+  ui.item "minecraft:diamond"
+  ui.item { "minecraft:diamond", model = true, size = 0.3 }
+  ui.head(player)
+  ui.head { player, hat = false }
+  ```
+
+- **Keyed `ui.each`.** A key that stays in the list keeps its node, with its displays, bindings and hover state. Only new
+  keys build nodes, keys that left are removed, and the children follow the list order. A duplicate key is a script error.
+- **`player.held_slot` event.** Fires when the selected hotbar slot changes (number keys, the wheel), with `from` and `to`
+  as slots 0-8. Cancelling keeps the slot and resends it to the client.
+
+  ```lua
+  mc.on("player.held_slot", function(e)
+    if e.to == 4 then e:cancel() end   -- slot 5 is locked
+  end)
+  ```
+- **`ui.list`: a window of rows over many items.** `rows` rows from the `scroll` Ref on, with `items` as a table, Ref or
+  function. The offset is clamped to the items, and the hotbar wheel scrolls the list under the crosshair.
+
+  ```lua
+  local offset = ref.new(0)
+  ui.list { rows = 5, items = players, scroll = offset, key = function(p) return p.id end,
+    render = function(p) return ui.button(p.name) end }
+  ```
+- **`ui.scrollbar`: the position of a list in its items.** A track with a thumb, moved by the same `scroll` Ref.
+
+  ```lua
+  ui.scrollbar { scroll = offset, total = function() return #players:get() end, rows = 5 }
+  ```
+
+### Fixed
+
+- **A style without `fg` draws in white.** Text and buttons with such a style failed to render (`hex(nil)`). `fg` now
+  defaults to `0xFFFFFFFF`, the colour of the `text` style.
+- **A panel whose build fails leaves nothing behind.** The shield display and the displays of the part already built stayed
+  in the world.
+
 ## 0.20.0 — ui3d panels, core:ref, virtual displays (2026-11-15)
 
 ### Breaking

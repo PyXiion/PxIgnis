@@ -214,9 +214,8 @@ class EventBus(
         is LuaClosure -> {
             val state = stateProvider() ?: throw LuaError("Lua state is not available")
             val thread = LuaThread(state, cb)
-            val r = ScriptWatchdog.guard { thread.resume(args) }
+            val r = thread.resumeOrThrow(args)
             when {
-                !r.arg1().toboolean() -> throw thread.lastError ?: LuaError(r.arg(2).tojstring())
                 // Still running asynchronously: whatever it returns later is too late to count.
                 thread.status != "dead" -> LuaValue.NONE
                 else -> r.subargs(2)

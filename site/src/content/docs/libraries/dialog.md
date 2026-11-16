@@ -15,26 +15,29 @@ local dialog = require "core:dialog"
 ## Example
 
 ```lua
-register("shop", function(ctx)
-    local player = ctx.player
-    dialog.show(player, {
-        title = "Shop",
-        body = { "Pick an amount.", dialog.item(mc.createItem("minecraft:apple"), "Fresh apples") },
-        inputs = {
-            dialog.number("amount", "Amount", 1, 64, { step = 1, initial = 1 }),
-            dialog.option("pay", "Pay with", { { "coins", "Coins" }, { "gems", "Gems" } }),
-            dialog.bool("gift", "Wrap as a gift"),
-        },
-        buttons = {
-            dialog.button("Buy", function(p, v)
-                p:sendMessage("Bought " .. v.amount .. " for " .. v.pay)
-            end),
-            player.isOp and dialog.command("Reset shop", "shop reset"),
-            dialog.link("Rules", "https://example.com/rules"),
-        },
-        onClose = function(p, reason) end,
-    })
-end)
+register {
+    "shop",
+    run = function(ctx)
+        local player = ctx.player
+        dialog.show(player, {
+            title = "Shop",
+            body = { "Pick an amount.", dialog.item(mc.createItem("minecraft:apple"), "Fresh apples") },
+            inputs = {
+                dialog.number("amount", "Amount", 1, 64, { step = 1, initial = 1 }),
+                dialog.option("pay", "Pay with", { { "coins", "Coins" }, { "gems", "Gems" } }),
+                dialog.bool("gift", "Wrap as a gift"),
+            },
+            buttons = {
+                dialog.button("Buy", function(p, v)
+                    p:sendMessage("Bought " .. v.amount .. " for " .. v.pay)
+                end),
+                player.isOp and dialog.command("Reset shop", "shop reset"),
+                dialog.link("Rules", "https://example.com/rules"),
+            },
+            onClose = function(p, reason) end,
+        })
+    end,
+}
 ```
 
 ## `dialog.show(player, spec)`

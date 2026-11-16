@@ -163,93 +163,128 @@ end)
 -- ============================================================
 -- Команды для тестирования
 -- ============================================================
-register("spawnguard", function(ctx)
-    local w = mc.world("minecraft:overworld")
-    local m = w:spawn("minecraft:zombie", ctx.player.pos)
-    m.customName = "Стражник"
-    m.health = 40; m.maxHealth = 40
-    m:setAI("guard")
-    ctx.player:sendMessage("Стражник с AI 'guard'")
-end, "px.ignis")
+register {
+    "spawnguard",
+    permission = "px.ignis",
+    run = function(ctx)
+        local w = mc.world("minecraft:overworld")
+        local m = w:spawn("minecraft:zombie", ctx.player.pos)
+        m.customName = "Стражник"
+        m.health = 40; m.maxHealth = 40
+        m:setAI("guard")
+        ctx.player:sendMessage("Стражник с AI 'guard'")
+    end,
+}
 
-register("spawnpet", function(ctx)
-    local w = mc.world("minecraft:overworld")
-    local m = w:spawn("minecraft:wolf", ctx.player.pos)
-    m.customName = "Питомец"
-    m:setAI("pet")
-    ctx.player:sendMessage("Питомец с AI 'pet'")
-end, "px.ignis")
+register {
+    "spawnpet",
+    permission = "px.ignis",
+    run = function(ctx)
+        local w = mc.world("minecraft:overworld")
+        local m = w:spawn("minecraft:wolf", ctx.player.pos)
+        m.customName = "Питомец"
+        m:setAI("pet")
+        ctx.player:sendMessage("Питомец с AI 'pet'")
+    end,
+}
 
-register("spawnorbiter <count:int>", function(ctx, n)
-    local w = mc.world("minecraft:overworld")
-    for i = 1, n do
-        local m = w:spawn("minecraft:bee", ctx.player.pos)
-        m.customName = "Орбитер " .. i
-        m:setAI("orbiter")
-    end
-    ctx.player:sendMessage(n .. " пчёл с AI 'orbiter'")
-end, "px.ignis")
+register {
+    "spawnorbiter <count:int>",
+    permission = "px.ignis",
+    run = function(ctx)
+        local n = ctx.args.count
+        local w = mc.world("minecraft:overworld")
+        for i = 1, n do
+            local m = w:spawn("minecraft:bee", ctx.player.pos)
+            m.customName = "Орбитер " .. i
+            m:setAI("orbiter")
+        end
+        ctx.player:sendMessage(n .. " пчёл с AI 'orbiter'")
+    end,
+}
 
-register("spawnstatue", function(ctx)
-    local w = mc.world("minecraft:overworld")
-    local m = w:spawn("minecraft:zombie", ctx.player.pos)
-    m.customName = "Статуя"
-    m.health = 40; m.maxHealth = 40
-    m.aiStepHeight = 0
-    m:setAI("statue")
-    ctx.player:sendMessage("Статуя с AI 'statue'")
-end, "px.ignis")
+register {
+    "spawnstatue",
+    permission = "px.ignis",
+    run = function(ctx)
+        local w = mc.world("minecraft:overworld")
+        local m = w:spawn("minecraft:zombie", ctx.player.pos)
+        m.customName = "Статуя"
+        m.health = 40; m.maxHealth = 40
+        m.aiStepHeight = 0
+        m:setAI("statue")
+        ctx.player:sendMessage("Статуя с AI 'statue'")
+    end,
+}
 
-register("spawnwander <type:word> [<count:int>]", function(ctx, etype, count)
-    local w = mc.world("minecraft:overworld")
-    count = count or 1
-    for i = 1, count do
-        local m = w:spawn("minecraft:" .. etype, ctx.player.pos)
-        m.customName = "Бродяга " .. i
-        m:setAI("wander")
-    end
-    ctx.player:sendMessage(count .. "x " .. etype .. " с AI 'wander'")
-end, "px.ignis")
+register {
+    "spawnwander <type:word> [<count:int>]",
+    permission = "px.ignis",
+    run = function(ctx)
+        local etype, count = ctx.args.type, ctx.args.count
+        local w = mc.world("minecraft:overworld")
+        count = count or 1
+        for i = 1, count do
+            local m = w:spawn("minecraft:" .. etype, ctx.player.pos)
+            m.customName = "Бродяга " .. i
+            m:setAI("wander")
+        end
+        ctx.player:sendMessage(count .. "x " .. etype .. " с AI 'wander'")
+    end,
+}
 
 -- Спавн с произвольным поведением
-register("spawnai <type:word> <behaviour:word> [<name:text>]", function(ctx, etype, behaviour, name)
-    local w = mc.world("minecraft:overworld")
-    local m = w:spawn("minecraft:" .. etype, ctx.player.pos)
-    if name then m.customName = name end
-    local ok, err = pcall(function() m:setAI(behaviour) end)
-    if not ok then
-        ctx.player:sendMessage("Ошибка: " .. tostring(err))
-    else
-        ctx.player:sendMessage(etype .. " с AI '" .. behaviour .. "'")
-    end
-end, "px.ignis")
+register {
+    "spawnai <type:word> <behaviour:word> [<name:text>]",
+    permission = "px.ignis",
+    run = function(ctx)
+        local etype, behaviour, name = ctx.args.type, ctx.args.behaviour, ctx.args.name
+        local w = mc.world("minecraft:overworld")
+        local m = w:spawn("minecraft:" .. etype, ctx.player.pos)
+        if name then m.customName = name end
+        local ok, err = pcall(function() m:setAI(behaviour) end)
+        if not ok then
+            ctx.player:sendMessage("Ошибка: " .. tostring(err))
+        else
+            ctx.player:sendMessage(etype .. " с AI '" .. behaviour .. "'")
+        end
+    end,
+}
 
 -- Сбросить AI у ближайшего моба
-register("clearmobai", function(ctx)
-    local w = mc.world("minecraft:overworld")
-    for _, e in ipairs(w:getEntities(ctx.player.pos, 5)) do
-        if e.isMob and e.aiActive then
-            local name = e.customName or e.type
-            e:clearAI()
-            ctx.player:sendMessage("AI сброшен у " .. name)
-            return
+register {
+    "clearmobai",
+    permission = "px.ignis",
+    run = function(ctx)
+        local w = mc.world("minecraft:overworld")
+        for _, e in ipairs(w:getEntities(ctx.player.pos, 5)) do
+            if e.isMob and e.aiActive then
+                local name = e.customName or e.type
+                e:clearAI()
+                ctx.player:sendMessage("AI сброшен у " .. name)
+                return
+            end
         end
-    end
-    ctx.player:sendMessage("Мобов с AI поблизости нет")
-end, "px.ignis")
+        ctx.player:sendMessage("Мобов с AI поблизости нет")
+    end,
+}
 
 -- Список ближайших мобов с AI
-register("aimobs", function(ctx)
-    local w = mc.world("minecraft:overworld")
-    local list = ""
-    for _, e in ipairs(w:getEntities(ctx.player.pos, 40)) do
-        if e.isMob and e.aiActive then
-            list = list .. "  " .. (e.customName or e.type) .. " (" .. e.type .. ")\n"
+register {
+    "aimobs",
+    permission = "px.ignis",
+    run = function(ctx)
+        local w = mc.world("minecraft:overworld")
+        local list = ""
+        for _, e in ipairs(w:getEntities(ctx.player.pos, 40)) do
+            if e.isMob and e.aiActive then
+                list = list .. "  " .. (e.customName or e.type) .. " (" .. e.type .. ")\n"
+            end
         end
-    end
-    if list == "" then
-        ctx.player:sendMessage("Мобов с AI рядом нет")
-    else
-        ctx.player:sendMessage("Мобы с AI:\n" .. list)
-    end
-end, "px.ignis")
+        if list == "" then
+            ctx.player:sendMessage("Мобов с AI рядом нет")
+        else
+            ctx.player:sendMessage("Мобы с AI:\n" .. list)
+        end
+    end,
+}

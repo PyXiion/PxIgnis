@@ -54,13 +54,19 @@ local holo = world:spawnHologram({ x = 0, y = 64, z = 0 }, "Server info", {
 
 **type:** `string`
 
-The full text rendered by the hologram, with newlines (`\n`) separating lines. Assign a string to replace all text at once.
+The full text, with newlines (`\n`) separating lines. Assign a string, or a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more) that the text follows:
+
+```lua
+local players = ref.new(0)
+holo.text = format.computed("Online: {n}", { n = players })
+players:inc()   -- the text follows
+```
 
 ### `holo.lines`
 
 **type:** `table`
 
-Lines array (strings). Read or assign; assigning replaces all text and re-joins with newlines.
+Lines array (strings). Read or assign a table of strings, refs and functions (one binding per line), or a ref or function that yields a table of strings. Assigning replaces all text.
 
 ### `holo.alignment`
 
@@ -117,14 +123,19 @@ Whether the entity has the glowing outline effect. Read/write.
 
 ### `holo:setLine(n, text)`
 
-Updates a single line (1-indexed) without re-sending all other lines.
+Updates a single line (1-indexed) without re-sending all other lines. A ref or function binds that line.
 
 - `n` (`number`) — Line index (1‑based)
-- `text` (`string`) — New line text
+- `text` (`string|Ref|function`) — New line text
 
 ```lua
 holo:setLine(2, "Updated second line")
 ```
+
+### `holo:watch(fn)`
+
+Calls fn(new, old) with the new and old text after it changes. Returns a function that disconnects the listener.
+A [`ref.track`](/libraries/ref) container. Needs a hologram made by `world:spawnHologram`, like bindings and `setLine`.
 
 ### `holo:destroy()`
 
@@ -159,7 +170,7 @@ end
 
 ## Lifetime
 
-Holograms are global — they are visible to all players in range and persist until destroyed. All holograms are destroyed on `/ignis reload`. Per-player disconnect does not remove holograms (they are not owned by a player).
+Holograms are global — they are visible to all players in range and persist until destroyed. All holograms are destroyed on `/ignis reload`, and destroying one ends its bindings and listeners. Per-player disconnect does not remove holograms (they are not owned by a player).
 
 ## Entity passthrough
 

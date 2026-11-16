@@ -59,6 +59,7 @@ object GlobalEvents {
             EventDef("player.pickup", true),
             EventDef("player.drop", true),
             EventDef("player.swap_hands", true),
+            EventDef("player.held_slot", true),
             EventDef("player.container_click", true),
             EventDef("player.custom_click", false),
 

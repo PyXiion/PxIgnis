@@ -108,24 +108,26 @@ local function corner(ctx, key)
     ctx.player:sendMessage("Corner " .. key .. " set" .. ready)
 end
 
-register("arena pos1", function(ctx) corner(ctx, "pos1") end, ADMIN)
-register("arena pos2", function(ctx) corner(ctx, "pos2") end, ADMIN)
+local arena = register { "arena" }
 
-register("arena addspawn", function(ctx)
+arena:sub { "pos1", permission = ADMIN, run = function(ctx) corner(ctx, "pos1") end }
+arena:sub { "pos2", permission = ADMIN, run = function(ctx) corner(ctx, "pos2") end }
+
+arena:sub { "addspawn", permission = ADMIN, run = function(ctx)
     local spawns = config.spawns
     spawns[#spawns + 1] = here(ctx.player)
     ctx.player:sendMessage("Spawn point #" .. #spawns .. " added.")
-end, ADMIN)
+end }
 
-register("arena clearspawns", function(ctx)
+arena:sub { "clearspawns", permission = ADMIN, run = function(ctx)
     config.spawns = {}
     ctx.player:sendMessage("All spawn points removed.")
-end, ADMIN)
+end }
 
-register("arena setlobby", function(ctx)
+arena:sub { "setlobby", permission = ADMIN, run = function(ctx)
     config.lobby = here(ctx.player)
     ctx.player:sendMessage("Lobby set.")
-end, ADMIN)
+end }
 
-register("arena join", function(ctx) join(ctx.player) end)
-register("arena leave", function(ctx) leave(ctx.player) end)
+arena:sub { "join", run = function(ctx) join(ctx.player) end }
+arena:sub { "leave", run = function(ctx) leave(ctx.player) end }

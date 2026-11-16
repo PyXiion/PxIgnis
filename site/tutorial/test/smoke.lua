@@ -52,7 +52,7 @@ assert(alice.titles[1]:find("Alice"))
 M.seconds(6)
 assert(alice.pos.x == 50, "winner back in lobby")
 if ch >= 6 then
-    M.run(alice, "arena stats [<target:player>]")
+    M.run(alice, "arena stats")
     assert(alice.msgs[#alice.msgs]:find("1 wins, 1 kills"), alice.msgs[#alice.msgs])
 end
 if ch >= 7 then assert(alice:has("minecraft:diamond") and not alice.data.arenaStash, "restored") end

@@ -30,11 +30,10 @@ function simple.register(syntax, template, range, overlay)
 
     local render = format(template)
 
-    local handler = function(ctx, ...)
-        local argValues = {...}
+    local handler = function(ctx)
         local argTable = {p = ctx.player}
-        for i, name in ipairs(argNames) do
-            argTable[name] = argValues[i]
+        for _, name in ipairs(argNames) do
+            argTable[name] = ctx.args[name]
         end
 
         if range ~= nil and range > 0 then
@@ -45,7 +44,7 @@ function simple.register(syntax, template, range, overlay)
         end
     end
 
-    register(syntax, handler)
+    register { syntax, run = handler }
 end
 
 return simple

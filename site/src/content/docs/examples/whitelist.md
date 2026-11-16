@@ -24,14 +24,17 @@ mc.on("player.login", function(e)
     end
 end, { priority = "highest" })
 
-register("px whitelist add <target:player>", function(ctx, target)
+local px = register { "px whitelist", permission = "px.whitelist" }
+
+px:sub { "add <target:player>", run = function(ctx)
+    local target = ctx.args.target
     whitelist[target.uuid] = {
         name = target.name,
         addedAt = mc.time()
     }
 
     ctx.player:sendMessage("Added " .. target.name .. " to the whitelist.")
-end, "px.whitelist")
+end }
 
 local function removeEntry(ctx, uuid, name)
     if not whitelist[uuid] then
@@ -43,12 +46,14 @@ local function removeEntry(ctx, uuid, name)
     ctx.player:sendMessage("Removed " .. name .. " from the whitelist.")
 end
 
-register("px whitelist remove <target:player>", function(ctx, target)
+px:sub { "remove <target:player>", run = function(ctx)
+    local target = ctx.args.target
     removeEntry(ctx, target.uuid, target.name)
-end, "px.whitelist")
+end }
 
-register("px whitelist remove <target:word>", function(ctx, target)
+px:sub { "remove <name:word>", run = function(ctx)
     -- The word form also works for players who are offline.
+    local target = ctx.args.name
     local query = target:lower()
 
     if whitelist[target] then
@@ -64,9 +69,9 @@ register("px whitelist remove <target:word>", function(ctx, target)
     end
 
     removeEntry(ctx, target, target)
-end, "px.whitelist")
+end }
 
-register("px whitelist list", function(ctx)
+px:sub { "list", run = function(ctx)
     local count = 0
 
     for _, entry in pairs(whitelist) do
@@ -75,7 +80,7 @@ register("px whitelist list", function(ctx)
     end
 
     ctx.player:sendMessage("Whitelist entries: " .. count)
-end, "px.whitelist")
+end }
 ```
 
 ## Usage

@@ -35,10 +35,10 @@
 ---@field viewRange? number                -- default 1.0 (times 64 blocks)
 ---@field shadow? number|{radius:number,strength:number}
 ---@field size? {w:number,h:number}        -- culling box
----@field item? string|table|ItemStack     -- item kind: id, item table (`item_model`, ...) or an item
+---@field item? string|table|Item     -- item kind: id, item table (`item_model`, ...) or an item
 ---@field mode? string                     -- item kind: none, fixed, gui, ground, head, ...
 ---@field block? string                    -- block kind: block state string, e.g. "minecraft:oak_stairs[facing=north]"
----@field text? string|table               -- text kind: string (§ codes work) or a text component table
+---@field text? string|table|Ref<string>|fun(): string  -- text kind: string (§ codes work), a text component table, or a Ref/function that keeps it in sync
 ---@field background? integer              -- text kind: ARGB
 ---@field opacity? integer                 -- text kind: 0..255
 ---@field lineWidth? integer
@@ -273,7 +273,7 @@ function DisplayLib.mat.from(tr) end
 
 ---@param world World
 ---@param pos Vec|Vec3Like
----@param item string|table|ItemStack
+---@param item string|table|Item
 ---@param opts? DisplayHelperOpts
 ---@return DisplayHandle
 function DisplayLib.item(world, pos, item, opts) end

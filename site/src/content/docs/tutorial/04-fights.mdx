@@ -23,7 +23,7 @@ mc.on("entity.death", function(e)
     e:cancel()
     player.health = player.maxHealth
     player.fireTicks = 0
-    if game.phase == "playing" then
+    if game.phase:get() == "playing" then
         eliminate(player, e.attacker and game.players[e.attacker.uuid])
     end
 end, { priority = "high" })
@@ -33,7 +33,7 @@ Cancelling the death keeps the player alive, but their health is still zero, so 
 right away. No death screen, no dropped items, no respawn point to worry about.
 
 The winner is still in `game.alive` during the celebration. If they fall off something then, the handler
-heals them but does not eliminate them: that is what the `game.phase == "playing"` check is for.
+heals them but does not eliminate them: that is what the `game.phase:get() == "playing"` check is for.
 
 `e.attacker and game.players[e.attacker.uuid]` is the attacker if they are an arena player, otherwise
 `nil` (a zombie, fall damage, a player from outside).
@@ -60,7 +60,7 @@ Knocked-out players stay in `game.players`: they watch from the lobby and play i
 
 ```lua
 local function checkWinner()
-    if game.phase ~= "playing" then return end
+    if game.phase:get() ~= "playing" then return end
     local left = count(game.alive)
     if left == 1 then
         finish(game.players[next(game.alive)])
@@ -92,7 +92,7 @@ or enters the box; like other entity events, `e.player` is set for players. The 
 ```lua
     -- Walking (or being knocked) out of the arena counts as losing.
     region:on("leave", function(e)
-        if e.player and game.phase == "playing" and game.alive[e.player.uuid] then
+        if e.player and game.phase:get() == "playing" and game.alive[e.player.uuid] then
             e.player:sendMessage("§cYou left the arena!")
             eliminate(e.player, nil)
         end
@@ -101,7 +101,7 @@ or enters the box; like other entity events, `e.player` is set for players. The 
     -- Nobody else walks in during a round.
     region:on("enter", function(e)
         local player = e.player
-        if player and game.phase == "playing" and not game.alive[player.uuid]
+        if player and game.phase:get() == "playing" and not game.alive[player.uuid]
             and not player:hasPermission(ADMIN) then
             teleport(player, config.lobby)
             player:sendMessage("§eA round is in progress.")

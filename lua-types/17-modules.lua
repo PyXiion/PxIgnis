@@ -3,26 +3,30 @@
 -- Bundled Lua libraries, accessed via `require("core:...")`.
 
 ---@class FormatLib
+---@overload fun(template: string): fun(args?: table): string
 local Format = {}
 
----Renders an f-string-like template. `{expr}` evaluates `expr` against the
----args table; `{name}` substitutes `args.name` directly.
+---Compiles `template` once and returns `render(args) -> string`. Template language: /libraries/format.
 ---@param template string
----@param args? table
----@return string
-function Format.format(template, args) end
+---@return fun(args?: table): string
+function Format.__call(template) end
 
----Renders and broadcasts the result as a chat message.
+---A read-only `Ref<string>` that re-renders when a Ref read by a placeholder changes.
 ---@param template string
 ---@param args? table
-function Format.broadcastFormat(template, args) end
+---@return Ref<string>
+function Format.computed(template, args) end
+
+---Returns `fn(args)` that renders `template` and broadcasts it to chat.
+---@param template string
+---@return fun(args?: table)
+function Format.broadcast(template) end
 
 ---@class SimpleLib
 local Simple = {}
 
----Concise command registration. The template is rendered with `args.ctx` set
----to the command context (so `{ctx.player.name}` works), and `args.x` etc.
----for each declared argument.
+---Command registration. `template` is rendered with `p` (the executing player) and one entry per `<name:type>`
+---argument; `p` is reserved. See /libraries/simple.
 ---@param syntax string       -- must contain at least one <name:type> argument
 ---@param template string     -- Format template
 ---@param range? number       -- broadcast range; nil for global

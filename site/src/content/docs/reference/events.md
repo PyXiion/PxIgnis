@@ -79,37 +79,38 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 
 ✅ = cancellable.
 
-| Event                 | Fields                                                         |   |
-|-----------------------|----------------------------------------------------------------|:-:|
-| `init`                | —                                                              |   |
-| `uninit`              | —                                                              |   |
-| `server_start`        | —                                                              |   |
-| `server_stop`         | —                                                              |   |
-| `tick`                | —                                                              |   |
-| `player.login`        | `player`                                                       | ✅ |
-| `player.join`         | `player`                                                       |   |
-| `player.leave`        | `player`                                                       |   |
-| `player.respawn`      | `player`, `alive`                                              |   |
-| `player.chat`         | `player`, `message`                                            | ✅ |
-| `player.move`         | `player`, `from`, `to`                                         |   |
-| `player.use_item`     | `player`, `hand`, `item`, `itemId`                             | ✅ |
-| `player.attack`       | `player`, `target`                                             | ✅ |
-| `player.interact`     | `player`, `target`, `hand`                                     | ✅ |
-| `player.kill`         | `player`, `target`, `source`                                   |   |
-| `player.consume`      | `player`, `item`                                               | ✅ |
-| `player.pickup`       | `player`, `item`, `count`                                      | ✅ |
-| `player.drop`         | `player`, `item`, `count`                                      | ✅ |
-| `player.swap_hands`   | `player`, `main`, `off`                                        | ✅ |
+| Event                    | Fields                                                                                        |   |
+|--------------------------|-----------------------------------------------------------------------------------------------|:-:|
+| `init`                   | —                                                                                             |   |
+| `uninit`                 | —                                                                                             |   |
+| `server_start`           | —                                                                                             |   |
+| `server_stop`            | —                                                                                             |   |
+| `tick`                   | —                                                                                             |   |
+| `player.login`           | `player`                                                                                      | ✅ |
+| `player.join`            | `player`                                                                                      |   |
+| `player.leave`           | `player`                                                                                      |   |
+| `player.respawn`         | `player`, `alive`                                                                             |   |
+| `player.chat`            | `player`, `message`                                                                           | ✅ |
+| `player.move`            | `player`, `from`, `to`                                                                        |   |
+| `player.use_item`        | `player`, `hand`, `item`, `itemId`                                                            | ✅ |
+| `player.attack`          | `player`, `target`                                                                            | ✅ |
+| `player.interact`        | `player`, `target`, `hand`                                                                    | ✅ |
+| `player.kill`            | `player`, `target`, `source`                                                                  |   |
+| `player.consume`         | `player`, `item`                                                                              | ✅ |
+| `player.pickup`          | `player`, `item`, `count`                                                                     | ✅ |
+| `player.drop`            | `player`, `item`, `count`                                                                     | ✅ |
+| `player.swap_hands`      | `player`, `main`, `off`                                                                       | ✅ |
+| `player.held_slot`       | `player`, `from`, `to`                                                                        | ✅ |
 | `player.container_click` | `player`, `slot`, `clickType`, `slotItem`, `cursorItem`, `inPlayer`, `swapItem`, `playerMenu` | ✅ |
-| `player.custom_click` | `player`, `id`, `payload`                                      |   |
-| `block.break`         | `player`, `pos`, `block`                                       | ✅ |
-| `block.place`         | `player`, `pos`, `block`                                       | ✅ |
-| `entity.spawn`        | `entity`                                                       |   |
-| `entity.despawn`      | `entity`                                                       |   |
-| `entity.hurt`         | `entity`, `player?`, `source`, `amount`, `attacker`            | ✅ |
-| `entity.damaged`      | `entity`, `player?`, `source`, `amount`, `attacker`, `blocked` |   |
-| `entity.death`        | `entity`, `player?`, `source`, `amount`, `attacker`            | ✅ |
-| `entity.drops`        | `entity`, `player?`, `source`, `attacker`, `xp`, `drops`        | ✅ |
+| `player.custom_click`    | `player`, `id`, `payload`                                                                     |   |
+| `block.break`            | `player`, `pos`, `block`                                                                      | ✅ |
+| `block.place`            | `player`, `pos`, `block`                                                                      | ✅ |
+| `entity.spawn`           | `entity`                                                                                      |   |
+| `entity.despawn`         | `entity`                                                                                      |   |
+| `entity.hurt`            | `entity`, `player?`, `source`, `amount`, `attacker`                                           | ✅ |
+| `entity.damaged`         | `entity`, `player?`, `source`, `amount`, `attacker`, `blocked`                                |   |
+| `entity.death`           | `entity`, `player?`, `source`, `amount`, `attacker`                                           | ✅ |
+| `entity.drops`           | `entity`, `player?`, `source`, `attacker`, `xp`, `drops`                                      | ✅ |
 
 ### Fields
 
@@ -127,6 +128,7 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
   its ID string.
 - **main**, **off** — on `player.swap_hands`, the [ItemStacks](/reference/itemstack-api) of the main and offhand before the
   swap: copies, `nil` for an empty hand.
+- **from**, **to** — on `player.held_slot`, the selected hotbar slot before and after the change, 0-8.
 - **hand** — `"main"` or `"off"`.
 - **id**, **payload** — on `player.custom_click`: the id of the clicked dialog button's `custom` action and the values of
   the dialog's inputs as a table (`nil` without inputs; a boolean input arrives as `0`/`1`). It comes from the client and
@@ -144,6 +146,9 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 - `player.consume` is for players only. Cancelling stops the use and resends the player's inventory.
 - `player.swap_hands` fires when the swap-offhand key (F by default) is pressed in the world. Spectators never fire it.
   Cancelling keeps both hands as they are. In an open container screen F swaps a slot instead; see `player.container_click`.
+- `player.held_slot` fires when the selected hotbar slot changes: the number keys and the mouse wheel. A step of one
+  slot is a wheel step; `core:ui3d` lists scroll by it. Cancelling keeps the slot and resends it to the client.
+  Choosing the slot already held is not a change and fires nothing.
 - `player.container_click` fires for every click in every open menu, the player's own inventory included, before
   vanilla applies it. Cancelling keeps the stacks where they are and resends the menu. A menu made with `inv:open`
   calls its `onClick` callback only if the event was not cancelled. `slot` is 1-based, `nil` outside the window;

@@ -71,12 +71,15 @@ behaviour id and does not stop the AI.
 | `mob:distanceTo(vec)` | Returns distance to entity or vector |
 
 ```lua
-register("pet", function(ctx)
-    local p = ctx.player
-    local spawnAt = p.pos + vec(2, 0, 0)
-    local mob = p.world:spawn("wolf", spawnAt)
-    mob:setAI("pet")
-end)
+register {
+    "pet",
+    run = function(ctx)
+        local p = ctx.player
+        local spawnAt = p.pos + vec(2, 0, 0)
+        local mob = p.world:spawn("wolf", spawnAt)
+        mob:setAI("pet")
+    end,
+}
 ```
 
 ## Built-in Behaviours

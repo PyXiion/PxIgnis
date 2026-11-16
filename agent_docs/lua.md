@@ -18,10 +18,14 @@
   module must stay inside the root it was resolved from (symlinks included).
 - **Loaded libs**: `math`, `string`, `table`, `bit32`, `package` (custom), `coroutine`. **Not loaded**: `io`,
   `os`, `debug`.
-- **Globals injected**: `mc` (table), `vec(x,y,z)`, `register(syntax, handler, permission?)`.
-- **Built-in Lua libs** (via `require`): `format`, `simple`, `chestgui`, `items`, `particles`, `dialog`, `display`, `ref`, `ui3d`, always as
+- **Globals injected**: `mc` (table), `vec(x,y,z)`, `register { syntax, permission?, run, ... }`.
+- **Built-in Lua libs** (via `require`): `format`, `simple`, `chestgui`, `items`, `particles`, `dialog`, `display`, `ui3d`, always as
   `core:<name>`.
-  `ui3d` (`ui3d.lua`, design `docs/ui3d.md`) builds on `core:display` and `core:ref`; layout, ray mapping and hit-test
+  `core:ref` is Kotlin (`api/RefLib.kt`, design `docs/reactive-bindings.md`): `installStdlib` puts one `RefLib` per
+  state into `package.loaded["core:ref"]`. It keeps a registry of effects, computed refs and sidebar/hologram
+  bindings (`api/util/Reactive.kt`) that `IgnisRuntime.reload` and `shutdown` end through `refs.disposeAll()`;
+  nothing captures a `LuaState`.
+  `ui3d` (`ui3d.lua`, its internal parts `core:ui3d.*` in `ui3d/`, design `docs/ui3d.md`) builds on `core:display` and `core:ref`; layout, ray mapping and hit-test
   are pure functions (`ui.layout`, `ui.project`, `ui.hit`) covered by `Ui3dLuaTest`.
 - **`require` names** (`sandbox/ModuleNames.kt` parses, `sandbox/LuaPackage.kt` loads): a closed namespace set
   `core:`, `pkg:`, `ext:`; any other `x:` is an error (no `ns:a.b` folder fallback). `pkg:id` is a package's entry,

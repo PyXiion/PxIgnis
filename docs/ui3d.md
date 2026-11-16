@@ -1,16 +1,15 @@
 # ui3d: in-world 3D UI panels
 
-`core:ui3d` builds flat UI panels in the world: buttons, labels, bars, icons and toggles, with hover and press
-animations. Widget values can be bound to `core:ref`.
+Design rationale for `core:ui3d`. The API is documented in `site/src/content/docs/libraries/ui3d/`.
 
-## How it works
+## Visuals
 
-### Visuals
+Panels are drawn with virtual displays from `world:display`: text quads for rectangles, text displays for labels and
+glyph icons, item displays for 3D icons. The displays exist only as packets, are sent per viewer, and are batched once
+per tick. Icons are glyphs inside a text component (an `object` or font component), so an icon costs no extra
+display and can sit inline in a line of text; `model = true` opts into a real item display.
 
-Panels are drawn with virtual displays from `world:display`: text quads for rectangles, text displays for labels,
-item displays for 3D icons. The displays exist only as packets, are sent per viewer, and are batched once per tick.
-
-### Input
+## Input
 
 Input combines two mechanisms.
 
@@ -22,125 +21,52 @@ Input combines two mechanisms.
    means no hover, so players cannot hover through walls.
 
 **Click** goes through one interaction display (the "shield") that covers the whole panel. Its `onClick` and
-`onAttack` events tell us which player clicked; the same ray math then picks the widget.
-
-Interaction boxes are axis-aligned, so per-button boxes would not line up with buttons on a rotated panel. One shield
-covering the panel works at any orientation: the ray picks the widget.
+`onAttack` events tell us which player clicked; the same ray math then picks the widget. Interaction boxes are
+axis-aligned, so per-button boxes would not line up with buttons on a rotated panel. One shield covering the panel
+works at any orientation: the ray picks the widget.
 
 `entity.eyePos` (core, read-only) is `Entity.getEyePosition()`. It is correct for any entity type and pose.
 
-## Units
+## Layout and geometry
 
-1 unit = 1 block. Sizes, gaps and paddings are in blocks (for example `gap = 0.05`).
-
-## DSL
-
-A panel is a declarative tree with a small layout engine. The first positional element of a node is its content.
-
-```lua
-local ref = require "core:ref"
-local ui  = require "core:ui3d"
-
-local score = ref.new(0)
-local hp    = ref.new(1.0)
-
-local p = ui.panel { at = pos, facing = "north", width = 3 } {
-  ui.col { gap = 0.05, pad = 0.1,
-    ui.text(function() return "Score: " .. score:get() end),
-    ui.bar { value = hp },
-    ui.row { gap = 0.05,
-      ui.button { "+1", onClick = function(player) score:update(function(n) return n + 1 end) end },
-      ui.button { "Exit", style = "danger", onClick = leave,
-                  disabled = function() return score:get() < 10 end },
-    },
-  },
-}
-p:get("id")          -- widget with that `id`
-p:remove()           -- removes the displays and disconnects every binding
-```
-
-### Containers
-
-`col`, `row`, and `stack` (children layered on top of each other). Props: `gap`, `pad`, `align`, and either a fixed
-size or `grow`.
-
-### Widgets
-
-`text`, `button`, `icon`, `bar`, `toggle`.
-
-### Icons
-
-Icons are glyphs inside a text component, not item displays. Pick the source with one of:
-
-```lua
-ui.icon { item = "ns:path" }                 -- item sprite
-ui.icon { sprite = ..., atlas = ... }        -- atlas sprite
-ui.icon { glyph = ..., font = ... }          -- font glyph
-ui.icon { head = player }                    -- player head (or a profile)
-```
-
-- An item id `ns:path` maps to the sprite `ns:item/path`. Under the hood this is one `object` or font component in a
-  text display (`{type = "object", atlas, sprite}`).
-- `model = true` renders a real 3D item display instead.
-- `theme.icons` gives icons names: `ui.icon "coin"`.
-- Icons can sit inline in text: `ui.text { "Price: ", ui.icon "coin", " 10" }` is a single component.
-- A glyph is `display.ICON` in size: 8 x 8 px, with an 8 px advance (from `AtlasGlyphProvider`). The width of lines
-  that mix text and icons is an estimate.
-
-### Changing structure
-
-- `ui.show(cond, node)` shows the node while `cond` is true.
-- `ui.each(listRef, fn)` builds one node per list item.
-
-Only the affected subtree is rebuilt.
-
-### Per-player trees
-
-`ui.panel{...}(function(player) return tree end)` builds a separate tree for each viewer.
+A panel is a declarative tree with a small pure layout engine (`ui.layout`), a frame (`ui.frame`) that maps layout
+coordinates to the world, and a ray projection (`ui.project`). They take no Minecraft objects, so they are unit
+tested without a server. The tree is plain descriptors until `ui.panel` instantiates it.
 
 ## Reactivity
 
-Every widget prop accepts a plain value, a `Ref`, or a function.
+Props are bound individually: a `Ref` watches one prop and updates just that widget; a function becomes a
+`ref.computed`, which records the refs it reads and re-runs when one changes. The tree is never diffed. Structure
+changes go through `ui.show` and `ui.each`. `ui.show` rebuilds its subtree; `ui.each` keeps the subtree of every key that stays and builds only new keys. Both flatten into the parent layout.
+Every watch returns a disconnect function, and each node keeps its own, so disposing a panel needs no diff.
 
-- **`Ref`**: the widget watches it and updates just that prop (`handle:set{...}`). The tree is never diffed.
-- **Function**: a computed value. `core:ref` records which refs the function read with `get()` and re-runs it when any
-  of them changes. The recorded set is refreshed on every run. The tracking lives in `core:ref`, so `net.shared` (#13)
-  works the same way.
-- Every watch returns a disconnect function. `p:remove()` calls all of them.
-
-`ui.text` and `ui.button` also accept a format string with arguments: `ui.text("Score: %s", score)`. The text is
-`string.format` of the string and the arguments; each argument is a plain value, a `Ref` or a function. The widget
-wraps this in one computed value, so it follows the same rules as a function prop.
+Text uses the `core:format` template language (`{name}` placeholders over an `args` table), so a sidebar line, a
+hologram line and a ui3d label share one syntax and one reactive implementation.
 
 ## Styles and animation
 
-### Styles
+A theme maps style names to base values plus `hover`, `press` and `disabled` overrides. Scale and z lift animate on the
+client through `interp`; colour changes from hover and press interpolate in the same step, so each display gets one
+`interp` per tick.
 
-- The panel has a `theme` table of named styles; a widget picks one with `style = "danger"`.
-- A style has base values plus `hover`, `press` and `disabled` overrides. Overridable fields: `bg`, `fg`, `scale`, `z`.
+Hover and press looks are per viewer: an overlay display that only the player concerned sees (a per-player panel restyles its own widget). A sound plays to that player with `Player:playSound`.
 
-### Animation
+## Per-player trees
 
-Scale and z lift animate on the client through `interp`. Colour changes from hover and press interpolate in the same
-step, so each display gets one `interp` per tick.
+`ui.panel{...}(function(player) return tree end)` builds a separate tree for each viewer within range, so a widget can
+show player-specific values without per-viewer overlays.
 
-### Hover and press visibility
+## Lists and the hotbar wheel
 
-The panel options `hover` and `press` (each overridable per widget) take:
+A list is a column of the rows of a window: one keyed `ui.each` over `items[offset + 1 .. offset + rows]`. Scrolling by
+one row builds one row and removes one; the rows that stay keep their nodes. The offset is a Ref the list clamps itself.
 
-- `"viewer"` (default): only the player causing the state sees it, through a per-player highlight display.
-- `"shared"`: every viewer sees it.
+The wheel is a `player.held_slot` handler that the module registers when the first list is built in a Lua state. It
+cancels a one-slot step over a list and scrolls it instead. The list is found by the view ray and a rectangle lookup in
+the geometry, not by `ui.hit`, since a list is not interactive. Cancelling resends the held slot
+(`ClientboundSetHeldSlotPacket`), the same way a cancelled drop or container click resends its state.
 
-### Sounds
-
-A style may set `sound = { hover, press, disabled, volume, pitch }`. Each sound is a sound id or `false`.
-
-- Defaults: a click sound on press; hover and disabled are silent.
-- A disabled widget plays only `disabled`.
-- In `"viewer"` mode the sound plays to that player alone (`Player:playSound`). In `"shared"` mode it plays at the
-  widget for nearby players (`World:playSound`).
-
-## Stage 2
+## Possible extensions
 
 - A mapcanvas pixel layer on the panel plane. Input still uses the shield and the ray.
 - Panels attached to entities, or following the player's view.

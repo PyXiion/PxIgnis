@@ -72,4 +72,4 @@ skipped with a warning. `*.preload.lua` files (at any depth) are [preload script
 | `px.ignis.eval`          | op 4    | `/ignis eval`                      |
 | `px.ignis.prompt_errors` | op 4    | Script errors and warnings in chat |
 
-Commands registered with `register(...)` take their own permission node as the last argument.
+Commands registered with `register` can name their own permission node in the `permission` field.

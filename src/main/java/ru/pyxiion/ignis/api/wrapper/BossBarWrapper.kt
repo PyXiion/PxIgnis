@@ -11,6 +11,7 @@ import ru.pyxiion.luanova.vm2.Varargs
 import ru.pyxiion.ignis.Compat
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.manager.BossBarManager
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.api.util.metaTable
 import ru.pyxiion.ignis.unwrap
 
@@ -20,6 +21,8 @@ class BossBarWrapper(title: String, colorStr: String = "white", styleStr: String
         parseColor(colorStr),
         parseStyle(styleStr),
     )
+
+    private val reactive = Reactive("bossbar")
 
     var title: String
         get() = bar.name.string
@@ -50,11 +53,13 @@ class BossBarWrapper(title: String, colorStr: String = "white", styleStr: String
     }
 
     fun destroy() {
+        reactive.clear()
         bar.removeAllPlayers()
         BossBarManager.unregister(this)
     }
 
     internal fun destroyInternals() {
+        reactive.clear()
         bar.removeAllPlayers()
     }
 
@@ -67,22 +72,22 @@ class BossBarWrapper(title: String, colorStr: String = "white", styleStr: String
             prop(
                 "title",
                 get = { LuaValue.valueOf(title) },
-                set = { v -> title = v.tojstring() }
+                set = { v -> reactive.text("title", v) { title = it } }
             )
             prop(
                 "progress",
                 get = { LuaValue.valueOf(progress.toDouble()) },
-                set = { v -> progress = v.tofloat() }
+                set = { v -> reactive.bind("progress", v) { progress = it.checkdouble().toFloat() } }
             )
             prop(
                 "color",
                 get = { LuaValue.valueOf(color) },
-                set = { v -> color = v.tojstring() }
+                set = { v -> reactive.bind("color", v) { color = it.checkjstring() } }
             )
             prop(
                 "style",
                 get = { LuaValue.valueOf(style) },
-                set = { v -> style = v.tojstring() }
+                set = { v -> reactive.bind("style", v) { style = it.checkjstring() } }
             )
             prop(
                 "visible",

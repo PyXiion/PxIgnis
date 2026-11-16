@@ -12,6 +12,7 @@ import ru.pyxiion.luanova.vm2.lib.TableLib
 import ru.pyxiion.luanova.vm2.lib.jse.JseBaseLib
 import ru.pyxiion.luanova.vm2.lib.jse.JseMathLib
 import ru.pyxiion.ignis.api.LuaMcApi
+import ru.pyxiion.ignis.api.RefLib
 import ru.pyxiion.ignis.api.vecTable
 import ru.pyxiion.ignis.asFunction
 import ru.pyxiion.ignis.commands.CommandRegistrar
@@ -63,12 +64,14 @@ internal fun installStdlib(
     vfs: Vfs,
     packages: PackagePlan? = null,
     plugins: PluginModules? = null,
+    refs: RefLib = RefLib(),
 ): StdlibRegistry {
     LuaC.install(state)
     val globals = state.globals
 
     // Default PackageLib is not safe, so we use our own
     LuaPackage(state, vfs, packages, plugins).call(LuaValue.valueOf("package"), globals)
+    globals.get("package").checktable().get("loaded").checktable().set("core:ref", refs.module)
 
     globals.load(JseBaseLib())
     globals.load(Bit32Lib())
@@ -98,11 +101,19 @@ class ScriptEnvironment(private val vfs: Vfs) {
     val luaState: LuaState get() = _state!!
     val luaStateOrNull: LuaState? get() = _state
 
+    /** The `core:ref` of the current state. */
+    var refs: RefLib = newRefs()
+        private set
+
+    private fun newRefs() = RefLib()
+
     fun rebuild(api: LuaMcApi, commandRegistrar: CommandRegistrar, plugins: PluginManager, packages: PackagePlan): LuaState {
         val state = LuaState.builder()
             .checkpointHandler(ScriptWatchdog::checkpoint)
             .build()
-        val stdlib = installStdlib(state, vfs, packages, plugins.modules)
+        refs.disposeAll() // the old state's effects, computed refs and bindings
+        refs = newRefs()
+        val stdlib = installStdlib(state, vfs, packages, plugins.modules, refs)
 
         val globals = state.globals
         globals.set("register", commandRegistrar.registerFunction)

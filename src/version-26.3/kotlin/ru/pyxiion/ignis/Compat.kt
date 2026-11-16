@@ -44,6 +44,9 @@ object Compat {
     fun isOutsideClick(packet: ServerboundContainerClickPacket): Boolean =
         packet.containerInput() == ContainerInput.PICKUP && packet.slotNum().toInt() == -999
 
+    /** One item of a command `item` argument (`createItemStack` takes an extra flag on 1.21.x). */
+    fun itemStackOf(input: net.minecraft.commands.arguments.item.ItemInput): ItemStack = input.createItemStack(1)
+
     fun loadEntities(nbt: CompoundTag, world: ServerLevel, reason: EntitySpawnReason): Entity? =
         EntityType.loadEntityRecursive(nbt, world, EntitySpawnRequest(reason, false), EntityProcessor.NOP)
 

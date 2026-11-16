@@ -120,13 +120,21 @@ end
 and 7 of the single row.
 
 ```lua
-register("arena kit", function(ctx) kitMenu:open(ctx.player) end)
+arena:sub { "kit", run = function(ctx) kitMenu:open(ctx.player) end }
 ```
 
-And the scoreboard shows the chosen kit:
+And the scoreboard shows the chosen kit, a `kit` ref in `view` that the menu sets:
 
 ```lua
-                "Kit: " .. findKit(player.data.arenaKit).name,
+        kit = ref.new(findKit(player.data.arenaKit).name),
+```
+
+```lua
+            format.computed("Kit: {}", { mine.kit }),
+```
+
+```lua
+        if view[player.uuid] then view[player.uuid].kit:set(kit.name) end
 ```
 
 ## Try it

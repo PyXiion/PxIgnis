@@ -18,7 +18,9 @@ import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.Prototype
 import ru.pyxiion.luanova.vm2.compiler.LuaC
 import ru.pyxiion.ignis.api.LuaMcApi
+import ru.pyxiion.ignis.api.RefLib
 import ru.pyxiion.ignis.api.manager.*
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.commands.CommandRegistrar
 import ru.pyxiion.ignis.commands.LuaCommandManager
 import ru.pyxiion.ignis.api.wrapper.PlayerWrap
@@ -55,12 +57,14 @@ class IgnisRuntime(private val server: MinecraftServer) {
     private val commandManager = LuaCommandManager(server)
     private val vfs = Vfs(scriptRoots)
     private val environment = ScriptEnvironment(vfs)
+    /** `core:ref` of the current Lua state. */
+    val refs: RefLib get() = environment.refs
     val modScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val eventManager = EventBus("", GlobalEvents.CATALOG, { environment.luaStateOrNull })
     val containers = ContainerManager()
     val api: LuaMcApi = LuaMcApi(server, storage, vfs, containers, { environment.luaState }, eventManager, modScope)
     val scheduler: Scheduler get() = api.scheduler
-    private val commandRegistrar: CommandRegistrar = CommandRegistrar(commandManager, { environment.luaState })
+    private val commandRegistrar: CommandRegistrar = CommandRegistrar(commandManager, { environment.luaState }, api.asyncLib)
     val plugins = PluginManager(server, modScope, scriptRoots, eventManager, api.asyncLib.dispatch, PluginManager.discover())
     private val scriptLoader = ScriptLoader(scriptRoots)
     private val watcher = ScriptWatcher(scriptRoots) { server.execute(::reloadFromWatcher) }
@@ -150,6 +154,7 @@ class IgnisRuntime(private val server: MinecraftServer) {
         plugins.closeEnvironment()
         discovered.problems.forEach { ScriptErrors.warn("packages", it) }
         commandManager.clear()
+        commandRegistrar.reset()
         eventManager.clear()
         scheduler.clear()
         api.asyncLib.invalidate()
@@ -160,6 +165,8 @@ class IgnisRuntime(private val server: MinecraftServer) {
         DisplayManager.closeAll()
         RegionManager.closeAll()
         BossBarManager.closeAll()
+        ActionBarManager.closeAll()
+        Reactive.closeAll()
 
         val state = environment.rebuild(api, commandRegistrar, plugins, discovered.plan)
 
@@ -179,6 +186,9 @@ class IgnisRuntime(private val server: MinecraftServer) {
         MobAIManager.scanAndReapply(server)
         eventManager.fire("init")
 
+        val commandProblems = commandRegistrar.finish()
+        errors += commandProblems
+        commandProblems.forEach { ScriptErrors.error("commands", it) }
         commandManager.registerAll()
         PxIgnis.logger.info("PxIgnis зарегистрировал свои команды")
         PxIgnis.logger.info(
@@ -212,8 +222,7 @@ class IgnisRuntime(private val server: MinecraftServer) {
             state.load(code, "=eval", env)
         }
         val thread = LuaThread(state, fn)
-        val r = ScriptWatchdog.guard { thread.resume(LuaValue.NONE) }
-        if (!r.arg1().toboolean()) throw thread.lastError ?: LuaError(r.arg(2).tojstring())
+        val r = thread.resumeOrThrow(LuaValue.NONE)
         if (thread.status != "dead") return "(продолжается асинхронно)"
         val results = r.subargs(2)
         if (results.narg() == 0) return "ok"
@@ -266,6 +275,7 @@ class IgnisRuntime(private val server: MinecraftServer) {
         step("plugins.stop") { plugins.onServerStop() }
         step("async.invalidate") { api.asyncLib.invalidate() }
         step("holograms.closeAll") { HologramManager.closeAll() }
+        step("refs.disposeAll") { refs.disposeAll() }
         step("displays.closeAll") { DisplayManager.closeAll() }
         step("storage.close") { storage.close() }
     }

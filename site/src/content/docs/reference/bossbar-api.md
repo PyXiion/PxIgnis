@@ -23,15 +23,33 @@ local bar = mc.createBossBar("&cDragon Fight", "red", "notched_6")
 
 ## Properties
 
+`title`, `progress`, `color` and `style` accept a plain value, a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more). `bar:destroy()` and a script reload end every binding.
+
+```lua
+bar.title    = format.computed("Alive: {} · {}", { alive, timeLeft })
+```
+
+### `bar.title`
+
+**type:** `string`
+
+Boss bar title. Read/write.
+
 ### `bar.progress`
 
 **type:** `number`
 
-Boss bar progress (0.0 – 1.0). Read/write.
+Boss bar progress (0.0 – 1.0, clamped). Read/write.
 
 ```lua
 bar.progress = 0.75
 ```
+
+### `bar.color`, `bar.style`
+
+**type:** `string`
+
+Colour and overlay style, with the values listed under `mc.createBossBar`. Read/write.
 
 ### `bar.visible`
 

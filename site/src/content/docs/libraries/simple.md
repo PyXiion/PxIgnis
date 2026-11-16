@@ -1,54 +1,54 @@
 ---
 title: simple
-description: Register commands with built-in formatting and broadcasting using registerSimple().
+description: Register commands with built-in formatting and broadcasting using simple.register().
 ---
 
-The `simple` library wraps `register()` and the `format` library into one concise function.
+`core:simple` wraps `register` and [format](/libraries/format) into one function.
 
 ## Loading
 
 ```lua
-local registerSimple = require "simple"
+local simple = require "core:simple"
 ```
 
-## registerSimple(cmd, template, range?, overlay?)
+## simple.register(syntax, template, range?, overlay?)
 
 | Param | Type | Description |
 |-------|------|-------------|
-| `cmd` | `string` | Command syntax string |
-| `template` | `string` | Format string passed to `format` |
+| `syntax` | `string` | Command syntax string |
+| `template` | `string` | Template rendered with [`core:format`](/libraries/format) |
 | `range` | `number?` | If > 0, uses `world:broadcastInRange` instead of global broadcast |
 | `overlay` | `bool?` | If `true`, sends to the action bar instead of chat |
 
-Argument names are extracted automatically from the syntax string. The `p` variable is
-automatically set to `ctx.player`.
+Every `<name:type>` of the syntax is available to the template under its name; `p` is the player who ran the
+command, so `p` cannot be an argument name.
 
 ## Examples
 
 Broadcast a message when a player throws a fireball (global chat):
 
 ```lua
-registerSimple("throw <target:player>",
-    "*{p.name} throws a fireball at {t.name}*")
+simple.register("throw <target:player>",
+    "*{p.name} throws a fireball at {target.name}*")
 ```
 
 Broadcast in range (50 blocks):
 
 ```lua
-registerSimple("yell <message:text>",
-    "{p.name} yells: {m}", 50)
+simple.register("yell <message:text>",
+    "{p.name} yells: {message}", 50)
 ```
 
-As a title overlay:
+As an action bar message:
 
 ```lua
-registerSimple("announce <message:text>",
-    "{m}", true)
+simple.register("announce <message:text>",
+    "{message}", nil, true)
 ```
 
 With range and overlay:
 
 ```lua
-registerSimple("localmsg <message:text>",
-    "{m}", 50, true)
+simple.register("localmsg <message:text>",
+    "{message}", 50, true)
 ```

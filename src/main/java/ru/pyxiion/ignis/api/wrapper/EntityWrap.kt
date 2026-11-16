@@ -25,6 +25,7 @@ import ru.pyxiion.ignis.Compat
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.Vector
 import ru.pyxiion.ignis.api.Vector.Companion.toVec3d
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.api.util.metaTable
 import ru.pyxiion.ignis.api.util.performRaycast
 import ru.pyxiion.ignis.unwrap
@@ -73,7 +74,12 @@ object EntityWrap {
                 val cn = customName
                 if (cn != null) LuaValue.valueOf(cn.string) else LuaValue.NIL
             },
-            set = { v -> customName = if (v.isnil()) null else Component.literal(v.tojstring()) }
+            set = { v ->
+                val entity = this
+                Reactive.of(entity).assign("customName", v, clear = { entity.customName = null }) {
+                    entity.customName = Component.literal(Reactive.textOf(it))
+                }
+            }
         )
         prop("world") { WorldWrap.wrap(level() as ServerLevel) }
 

@@ -45,7 +45,8 @@
 -- Sends a formatted whisper to the target via player:sendMessage(),
 -- and confirms delivery to the sender.
 
-function msgHandler(ctx, target, msg)
+function msgHandler(ctx)
+    local target, msg = ctx.args.target, ctx.args.msg
     local sender = ctx.player
 
     target:sendMessage("§7[§d" .. sender.name .. " §r->§dyou§7]§r " .. msg)
@@ -67,7 +68,8 @@ end
 -- and can be useful for read-before-write logic, but is no longer
 -- required for correctness.
 
-function sethomeHandler(ctx, name)
+function sethomeHandler(ctx)
+    local name = ctx.args.name
     local player = ctx.player
     local pos = player.pos
     local homes = player.data.homes or {}
@@ -85,7 +87,8 @@ function sethomeHandler(ctx, name)
     player:sendMessage("§aHome §f'" .. name .. "' §aset!")
 end
 
-function homeHandler(ctx, name)
+function homeHandler(ctx)
+    local name = ctx.args.name
     local player = ctx.player
     local homes = player.data.homes or {}
     local home  = homes[name]
@@ -135,7 +138,8 @@ end
 
 local TPA_TIMEOUT = 30
 
-function tpaHandler(ctx, target)
+function tpaHandler(ctx)
+    local target = ctx.args.target
     local player = ctx.player
     local now    = mc.time()
 
@@ -150,7 +154,8 @@ function tpaHandler(ctx, target)
     player:sendMessage("§aTeleport request sent to §f" .. target.name)
 end
 
-function tpacceptHandler(ctx, sender)
+function tpacceptHandler(ctx)
+    local sender = ctx.args.sender
     local player  = ctx.player
     local requests = mc.data.tpaRequests or {}
     local request  = requests[sender.name]
@@ -178,7 +183,8 @@ function tpacceptHandler(ctx, sender)
     sender:sendMessage("§aTeleport request accepted!")
 end
 
-function tpdenyHandler(ctx, sender)
+function tpdenyHandler(ctx)
+    local sender = ctx.args.sender
     local player  = ctx.player
     local requests = mc.data.tpaRequests or {}
     local request  = requests[sender.name]
@@ -206,13 +212,15 @@ end
 -- reads that state to block the action. This is the fundamental pattern
 -- for most moderation features (mute, jail, freeze, etc.).
 
-function muteHandler(ctx, target)
+function muteHandler(ctx)
+    local target = ctx.args.target
     target.data.muted = true
     ctx.player:sendMessage("§cMuted §f" .. target.name)
     target:sendMessage("§cYou have been muted by a moderator.")
 end
 
-function unmuteHandler(ctx, target)
+function unmuteHandler(ctx)
+    local target = ctx.args.target
     target.data.muted = false
     ctx.player:sendMessage("§aUnmuted §f" .. target.name)
     target:sendMessage("§aYou have been unmuted.")
@@ -228,7 +236,8 @@ end
 -- KEY PATTERN: Use mc.data as a runtime configuration store.
 -- Commands write to it; events read from it — no reload needed.
 
-function setwelcomeHandler(ctx, msg)
+function setwelcomeHandler(ctx)
+    local msg = ctx.args.msg
     mc.data.welcomeMessage = msg
     ctx.player:sendMessage("§aWelcome message set!")
 end
@@ -256,7 +265,8 @@ end
 
 local REPORT_COOLDOWN = 60
 
-function reportHandler(ctx, msg)
+function reportHandler(ctx)
+    local msg = ctx.args.msg
     local player    = ctx.player
     local now       = mc.time()
     local lastReport = player.data.lastReport or 0
@@ -279,14 +289,15 @@ end
 -- Pattern 7: New argument types — int, double, bool, block_pos
 -- ==========================================================================
 -- /math <a:int> <op:word> <b:double>  — simple in-game calculator
--- /setwarp <name:text> <pos:block_pos> — using block_pos for coordinates
+-- /setwarp <name:word> <pos:block_pos> — using block_pos for coordinates
 --
 -- KEY PATTERNS:
---   - int, double, float produce native Lua numbers
+--   - int and double produce native Lua numbers
 --   - bool produces a Lua boolean (true/false)
 --   - block_pos returns {x, y, z} — works like stored position tables
 
-function mathHandler(ctx, a, op, b)
+function mathHandler(ctx)
+    local a, op, b = ctx.args.a, ctx.args.op, ctx.args.b
     local result
     if op == "+" then
         result = a + b
@@ -304,7 +315,8 @@ function mathHandler(ctx, a, op, b)
     ctx.player:sendMessage("§aResult: §f" .. string.format("%.2f", result))
 end
 
-function setwarpHandler(ctx, name, pos)
+function setwarpHandler(ctx)
+    local name, pos = ctx.args.name, ctx.args.pos
     local warps = mc.data.warps or {}
     warps[name] = { x = pos.x, y = pos.y, z = pos.z }
     mc.data.warps = warps
@@ -324,14 +336,16 @@ end
 --   - Optional args generate multiple Brigadier trees automatically
 --   - The handler just checks "if reason then ... end" — Lua passes nil
 
-function gamemodeHandler(ctx, mode, target)
+function gamemodeHandler(ctx)
+    local mode, target = ctx.args.mode, ctx.args.target
     local p = target or ctx.player
     local old = p.gamemode
     p.gamemode = mode
     ctx.player:sendMessage("§aSet " .. p.name .. "'s gamemode from §f" .. old .. " §ato §f" .. mode)
 end
 
-function kickHandler(ctx, target, reason)
+function kickHandler(ctx)
+    local target, reason = ctx.args.target, ctx.args.reason
     target:kick(reason or "Kicked by staff")
     ctx.player:sendMessage("§aKicked §f" .. target.name)
 end
@@ -345,7 +359,8 @@ end
 -- KEY PATTERN: Access multiple ctx.player properties in a single
 -- command to build a rich information display.
 
-function whoisHandler(ctx, target)
+function whoisHandler(ctx)
+    local target = ctx.args.target
     local p   = target
     local pos = p.pos
 
@@ -366,7 +381,8 @@ end
 -- /checkperm <permission> — check if the player has a specific permission
 -- Uses the Fabric Permissions API (LuckPerms, etc.) or OP levels.
 -- Returns true/false based on the permission lookup.
-function checkpermHandler(ctx, perm)
+function checkpermHandler(ctx)
+    local perm = ctx.args.perm
     local result = ctx.player:hasPermission(perm)
     ctx.player:sendMessage("§aHas §f'" .. perm .. "'§7: §f" .. tostring(result))
 end
@@ -417,7 +433,8 @@ local KITS = {
     },
 }
 
-function kitHandler(ctx, name)
+function kitHandler(ctx)
+    local name = ctx.args.name
     local items = KITS[name]
     if not items then
         ctx.player:sendMessage("§cUnknown kit.")
@@ -442,7 +459,8 @@ function hatHandler(ctx)
     ctx.player:sendMessage("§aNice hat!")
 end
 
-function renameHandler(ctx, name)
+function renameHandler(ctx)
+    local name = ctx.args.name
     local held = ctx.player.mainhand
     if not held then
         ctx.player:sendMessage("§cYou must hold an item in your main hand.")
@@ -478,7 +496,8 @@ function cleararmorHandler(ctx)
     ctx.player:sendMessage("§aArmor cleared!")
 end
 
-function invseeHandler(ctx, target)
+function invseeHandler(ctx)
+    local target = ctx.args.target
     local lines = {}
     for slot = 1, 9 do
         local item = target:getItem(slot)
@@ -510,7 +529,8 @@ end
 --   - Setting equipment on spawned entities uses equipStack internally
 --   - particle(id, data?) builds a particle once; world:emit(particle, pos, {count?, spread?, speed?, velocity?, viewers?, alwaysShow?}) sends it
 
-function spawnmobHandler(ctx, entityId)
+function spawnmobHandler(ctx)
+    local entityId = ctx.args.entity
     local player = ctx.player
     local world  = player.world
     local pos    = player.pos
@@ -538,7 +558,8 @@ function spawnmobHandler(ctx, entityId)
     )
 end
 
-function tagselfHandler(ctx, tag)
+function tagselfHandler(ctx)
+    local tag = ctx.args.tag
     local player = ctx.player
     player.tags[tag] = true
 
@@ -572,7 +593,8 @@ function worldinfoHandler(ctx)
     )
 end
 
-function settimeHandler(ctx, period)
+function settimeHandler(ctx)
+    local period = ctx.args.time
     local w = ctx.player.world
 
     local offsets = {
@@ -586,7 +608,8 @@ function settimeHandler(ctx, period)
     ctx.player:sendMessage("§aTime set to §f" .. period .. "§a.")
 end
 
-function yellHandler(ctx, msg)
+function yellHandler(ctx)
+    local msg = ctx.args.msg
     local player = ctx.player
     local pos = player.pos
     player.world:broadcastInRange(msg, pos, 50)
@@ -612,7 +635,8 @@ end
 
 local countdowns = {}
 
-function boomHandler(ctx, target)
+function boomHandler(ctx)
+    local target = ctx.args.target
     local sender = ctx.player
     sender:sendMessage("§7Fuse lit on §f" .. target.name .. "§7...")
     target:sendMessage("§cYou have 5 seconds to run!")
@@ -624,7 +648,8 @@ function boomHandler(ctx, target)
     end)
 end
 
-function countdownHandler(ctx, seconds)
+function countdownHandler(ctx)
+    local seconds = ctx.args.seconds
     local player = ctx.player
 
     -- Cancel any existing countdown for this player
@@ -678,7 +703,7 @@ end
 -- Pattern 13: Personal sidebar — per-player scoreboard display
 -- ==========================================================================
 -- /sidebar              — toggle personal info sidebar on/off
--- /sidebarset <title:text> [<line1:text>] [<line2:text>] [<line3:text>]
+-- /sidebarset <title:word> [<line1:word>] [<line2:word>] [<line3:text>]
 --                       — set a custom sidebar with up to 3 lines
 --
 -- KEY PATTERNS:
@@ -745,7 +770,8 @@ function sidebarHandler(ctx)
     player:sendMessage("§aSidebar §eenabled§a!")
 end
 
-function sidebarsetHandler(ctx, title, line1, line2, line3)
+function sidebarsetHandler(ctx)
+    local title, line1, line2, line3 = ctx.args.title, ctx.args.line1, ctx.args.line2, ctx.args.line3
     local player = ctx.player
     local lines = { "§7━━━━━━━━━━━━━━" }
     if line1 then table.insert(lines, line1) end
@@ -784,13 +810,15 @@ end)
 -- /vecadd <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>
 -- /veceq <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>
 
-function vecaddHandler(ctx, x1, y1, z1, x2, y2, z2)
+function vecaddHandler(ctx)
+    local x1, y1, z1, x2, y2, z2 = ctx.args.x1, ctx.args.y1, ctx.args.z1, ctx.args.x2, ctx.args.y2, ctx.args.z2
     local a = vec(x1, y1, z1)
     local b = vec(x2, y2, z2)
     ctx.player:sendMessage("§a" .. tostring(a) .. " + " .. tostring(b) .. " = " .. tostring(a + b))
 end
 
-function veceqHandler(ctx, x1, y1, z1, x2, y2, z2)
+function veceqHandler(ctx)
+    local x1, y1, z1, x2, y2, z2 = ctx.args.x1, ctx.args.y1, ctx.args.z1, ctx.args.x2, ctx.args.y2, ctx.args.z2
     local a = vec(x1, y1, z1)
     local b = vec(x2, y2, z2)
     ctx.player:sendMessage("§a" .. tostring(a) .. " == " .. tostring(b) .. " §7→ §f" .. tostring(a == b))
@@ -804,17 +832,20 @@ end
 -- /getblock <pos:block_pos>
 -- /fillblock <pos1:block_pos> <pos2:block_pos> <block:text>
 
-function setblockHandler(ctx, pos, blockId)
+function setblockHandler(ctx)
+    local pos, blockId = ctx.args.pos, ctx.args.block
     ctx.player.world:setBlock(pos, blockId)
     ctx.player:sendMessage("§aSet §f" .. blockId .. " §aat " .. pos.x .. ", " .. pos.y .. ", " .. pos.z)
 end
 
-function getblockHandler(ctx, pos)
+function getblockHandler(ctx)
+    local pos = ctx.args.pos
     local id = ctx.player.world:getBlock(pos)
     ctx.player:sendMessage("§aBlock at " .. pos.x .. ", " .. pos.y .. ", " .. pos.z .. " §7→ §f" .. id)
 end
 
-function fillblockHandler(ctx, pos1, pos2, blockId)
+function fillblockHandler(ctx)
+    local pos1, pos2, blockId = ctx.args.pos1, ctx.args.pos2, ctx.args.block
     ctx.player.world:fill(pos1, pos2, blockId)
     ctx.player:sendMessage("§aFilled area with §f" .. blockId)
 end
@@ -823,12 +854,13 @@ end
 -- ==========================================================================
 -- Pattern 16: Particles, sounds, entity queries, world raycasting
 -- ==========================================================================
--- /particle <id:text> [<count:int>]
--- /playsound <id:text> [<volume:double>]
+-- /particle <id:word> [<count:int>]
+-- /playsound <id:word> [<volume:double>]
 -- /nearby <radius:double> [<type:text>]
 -- /worldraycast <range:double>
 
-function particleHandler(ctx, id, count)
+function particleHandler(ctx)
+    local id, count = ctx.args.id, ctx.args.count
     local p = ctx.player
     p.world:emit(particle(id), p.pos, {
         count = count or 10,
@@ -838,14 +870,16 @@ function particleHandler(ctx, id, count)
     p:sendMessage("§aSpawned §f" .. (count or 10) .. " §aof §f" .. id)
 end
 
-function playsoundHandler(ctx, id, volume)
+function playsoundHandler(ctx)
+    local id, volume = ctx.args.id, ctx.args.volume
     local p = ctx.player
     local pos = p.pos
     p.world:playSound(id, pos, volume or 1.0, 1.0)
     p:sendMessage("§aPlaying §f" .. id)
 end
 
-function nearbyHandler(ctx, radius, entityType)
+function nearbyHandler(ctx)
+    local radius, entityType = ctx.args.radius, ctx.args.type
     local p = ctx.player
     local entities = p.world:getEntities(p.pos, radius, entityType)
     local names = {}
@@ -856,7 +890,8 @@ function nearbyHandler(ctx, radius, entityType)
     p:sendMessage("§aNearby (§f" .. #names .. "§a): §f" .. table.concat(names, "§7, §f"))
 end
 
-function worldraycastHandler(ctx, range)
+function worldraycastHandler(ctx)
+    local range = ctx.args.range
     local p = ctx.player
     local r = p.world:raycast(p.pos, p.dir, range, false, true)
     if r then
@@ -902,7 +937,8 @@ function onlinecountHandler(ctx)
     ctx.player:sendMessage("§aOnline: §f" .. mc.onlineCount)
 end
 
-function entitylookupHandler(ctx, uuid)
+function entitylookupHandler(ctx)
+    local uuid = ctx.args.uuid
     local e = mc.getEntity(uuid)
     if not e then ctx.player:sendMessage("§cEntity §f'" .. uuid .. "'§c not found"); return end
     local pos = e.pos
@@ -932,21 +968,23 @@ end
 -- Pattern 18: Advanced player methods
 -- ==========================================================================
 -- /actionbar <msg:text>
--- /sendtitle <title:text> [<subtitle:text>]
+-- /sendtitle <title:word> [<subtitle:text>]
 -- /suicide
 -- /healme
--- /playersound <id:text> [<volume:double>]
--- /setitemslot <slot:int> <id:text> [<count:int>]
--- /playereffect <id:text> <duration:int> [<amplifier:int>]
+-- /playersound <id:word> [<volume:double>]
+-- /setitemslot <slot:int> <id:word> [<count:int>]
+-- /playereffect <id:word> <duration:int> [<amplifier:int>]
 -- /removeeffect <id:text>
 -- /haseffect <id:text>
 -- /playerraycast <range:double>
 
-function actionbarHandler(ctx, msg)
+function actionbarHandler(ctx)
+    local msg = ctx.args.msg
     ctx.player:sendActionBar(msg)
 end
 
-function sendtitleHandler(ctx, title, subtitle)
+function sendtitleHandler(ctx)
+    local title, subtitle = ctx.args.title, ctx.args.subtitle
     ctx.player:sendTitle(title, subtitle)
 end
 
@@ -961,30 +999,36 @@ function healmeHandler(ctx)
     p:sendMessage("§aHealed!")
 end
 
-function playersoundHandler(ctx, id, volume)
+function playersoundHandler(ctx)
+    local id, volume = ctx.args.id, ctx.args.volume
     ctx.player:playSound(id, volume or 1.0, 1.0)
 end
 
-function setitemslotHandler(ctx, slot, id, count)
+function setitemslotHandler(ctx)
+    local slot, id, count = ctx.args.slot, ctx.args.id, ctx.args.count
     ctx.player:setItem(slot, mc.createItem(id, { count = count or 1 }))
     ctx.player:sendMessage("§aSet slot §f" .. slot .. " §7→ §f" .. id)
 end
 
-function playereffectHandler(ctx, id, duration, amplifier)
+function playereffectHandler(ctx)
+    local id, duration, amplifier = ctx.args.id, ctx.args.duration, ctx.args.amplifier
     ctx.player:addEffect(id, duration, amplifier or 0, true, true)
     ctx.player:sendMessage("§aApplied §f" .. id)
 end
 
-function removeeffectHandler(ctx, id)
+function removeeffectHandler(ctx)
+    local id = ctx.args.id
     ctx.player:removeEffect(id)
     ctx.player:sendMessage("§aRemoved §f" .. id)
 end
 
-function haseffectHandler(ctx, id)
+function haseffectHandler(ctx)
+    local id = ctx.args.id
     ctx.player:sendMessage("§aHas §f" .. id .. "§7: §f" .. tostring(ctx.player:hasEffect(id)))
 end
 
-function playerraycastHandler(ctx, range)
+function playerraycastHandler(ctx)
+    local range = ctx.args.range
     local r = ctx.player:raycast(range, false, true)
     if r then
         local msg = "§aHit §f" .. string.format("%.1f, %.1f, %.1f", r.hit.x, r.hit.y, r.hit.z)
@@ -1000,31 +1044,35 @@ end
 -- Pattern 19: Entity NBT & advanced operations
 -- ==========================================================================
 -- /entitynbt <uuid:text>
--- /entitydamage <uuid:text> <amount:double>
--- /entityeffect <uuid:text> <id:text> <duration:int>
--- /setfire <uuid:text> <ticks:int>
+-- /entitydamage <uuid:word> <amount:double>
+-- /entityeffect <uuid:word> <id:word> <duration:int>
+-- /setfire <uuid:word> <ticks:int>
 
-function entitynbtHandler(ctx, uuid)
+function entitynbtHandler(ctx)
+    local uuid = ctx.args.uuid
     local e = mc.getEntity(uuid)
     if not e then ctx.player:sendMessage("§cEntity not found"); return end
     ctx.player:sendMessage("§6NBT for §f" .. e.name .. "§6:\n" .. mc.dump(e:readNbt(), 2))
 end
 
-function entitydamageHandler(ctx, uuid, amount)
+function entitydamageHandler(ctx)
+    local uuid, amount = ctx.args.uuid, ctx.args.amount
     local e = mc.getEntity(uuid)
     if not e then ctx.player:sendMessage("§cEntity not found"); return end
     e:damage(amount)
     ctx.player:sendMessage("§aDealt §f" .. amount .. " §adamage to §f" .. e.name)
 end
 
-function entityeffectHandler(ctx, uuid, effectId, duration)
+function entityeffectHandler(ctx)
+    local uuid, effectId, duration = ctx.args.uuid, ctx.args.id, ctx.args.duration
     local e = mc.getEntity(uuid)
     if not e then ctx.player:sendMessage("§cEntity not found"); return end
     e:addEffect(effectId, duration, 0, true, true)
     ctx.player:sendMessage("§aApplied §f" .. effectId .. " §ato §f" .. e.name)
 end
 
-function setfireHandler(ctx, uuid, ticks)
+function setfireHandler(ctx)
+    local uuid, ticks = ctx.args.uuid, ctx.args.ticks
     local e = mc.getEntity(uuid)
     if not e then ctx.player:sendMessage("§cEntity not found"); return end
     e:setOnFireFor(ticks)
@@ -1038,13 +1086,15 @@ end
 -- /structinfo <name:text>
 -- /structplace <name:text>
 
-function structinfoHandler(ctx, name)
+function structinfoHandler(ctx)
+    local name = ctx.args.name
     local s = mc.loadStructure(name)
     if not s then ctx.player:sendMessage("§cStructure §f'" .. name .. "'§c not found"); return end
     ctx.player:sendMessage("§6Structure: §f" .. name .. "\n  §7Size: §f" .. s.size.x .. " × " .. s.size.y .. " × " .. s.size.z)
 end
 
-function structplaceHandler(ctx, name)
+function structplaceHandler(ctx)
+    local name = ctx.args.name
     local s = mc.loadStructure(name)
     if not s then ctx.player:sendMessage("§cStructure §f'" .. name .. "'§c not found"); return end
     local p = ctx.player
@@ -1076,7 +1126,8 @@ function itemserialiseHandler(ctx)
     ctx.player:sendMessage("§6JSON: §f" .. mc.serialise("item", held))
 end
 
-function itemdeserialiseHandler(ctx, json)
+function itemdeserialiseHandler(ctx)
+    local json = ctx.args.json
     local item = mc.deserialise("item", json)
     if not item then ctx.player:sendMessage("§cFailed to deserialise"); return end
     ctx.player:give(item)
@@ -1190,7 +1241,8 @@ function shopadminHandler(ctx)
     inv:open(ctx.player, "Admin View")
 end
 
-function addcoinsHandler(ctx, target, amount)
+function addcoinsHandler(ctx)
+    local target, amount = ctx.args.target, ctx.args.coins
     local coins = target.data.coins or 0
     target.data.coins = coins + amount
     ctx.player:sendMessage("§aGave §f" .. target.name .. " §a" .. amount .. " coins. §7Now: " .. (coins + amount))
@@ -1325,109 +1377,92 @@ end)
 -- Command registrations
 -- ==========================================================================
 
-register("msg <target:player> <msg:text>",       msgHandler)
-register("sethome <name:text>",                  sethomeHandler)
-register("home <name:text>",                     homeHandler)
-register("homelist",                             homelistHandler)
-register("tpa <target:player>",                  tpaHandler)
-register("tpaccept <sender:player>",             tpacceptHandler)
-register("tpdeny <sender:player>",               tpdenyHandler)
-register("mute <target:player>",                 muteHandler,              "px.ignis.mod")
-register("unmute <target:player>",               unmuteHandler,            "px.ignis.mod")
-register("setwelcome <msg:text>",                setwelcomeHandler,        "px.ignis.admin")
-register("setspawn",                             setspawnHandler,          "px.ignis.admin")
-register("report <msg:text>",                    reportHandler)
-register("whois <target:player>",                whoisHandler)
-register("checkperm <perm:text>",                checkpermHandler)
-
+register { "msg <target:player> <msg:text>", run = msgHandler }
+register { "sethome <name:text>", run = sethomeHandler }
+register { "home <name:text>", run = homeHandler }
+register { "homelist", run = homelistHandler }
+register { "tpa <target:player>", run = tpaHandler }
+register { "tpaccept <sender:player>", run = tpacceptHandler }
+register { "tpdeny <sender:player>", run = tpdenyHandler }
+register { "mute <target:player>", run = muteHandler, permission = "px.ignis.mod" }
+register { "unmute <target:player>", run = unmuteHandler, permission = "px.ignis.mod" }
+register { "setwelcome <msg:text>", run = setwelcomeHandler, permission = "px.ignis.admin" }
+register { "setspawn", run = setspawnHandler, permission = "px.ignis.admin" }
+register { "report <msg:text>", run = reportHandler }
+register { "whois <target:player>", run = whoisHandler }
+register { "checkperm <perm:text>", run = checkpermHandler }
 -- New argument types
-register("math <a:double> <op:word> <b:double>",    mathHandler)
-register("setwarp <name:text> <pos:block_pos>",  setwarpHandler,           "px.ignis.admin")
-
+register { "math <a:double> <op:word> <b:double>", run = mathHandler }
+register { "setwarp <name:word> <pos:block_pos>", run = setwarpHandler, permission = "px.ignis.admin" }
 -- Choice + optional args
-register("gamemode <mode:choice=creative,survival,adventure,spectator> [<target:player>]", gamemodeHandler, "px.ignis.admin")
-register("kick <target:player> [<reason:text>]", kickHandler,              "px.ignis.mod")
-
+register { "gamemode <mode:choice=creative,survival,adventure,spectator> [<target:player>]", run = gamemodeHandler, permission = "px.ignis.admin" }
+register { "kick <target:player> [<reason:text>]", run = kickHandler, permission = "px.ignis.mod" }
 -- Item & inventory commands
-register("kit <name:choice=warrior,archer,miner>",          kitHandler,       "px.ignis.admin")
-register("hat",                                              hatHandler)
-register("rename <name:text>",                               renameHandler)
-register("repair",                                           repairHandler,    "px.ignis.admin")
-register("cleararmor",                                       cleararmorHandler)
-register("invsee <target:player>",                           invseeHandler,    "px.ignis.mod")
-
+register { "kit <name:choice=warrior,archer,miner>", run = kitHandler, permission = "px.ignis.admin" }
+register { "hat", run = hatHandler }
+register { "rename <name:text>", run = renameHandler }
+register { "repair", run = repairHandler, permission = "px.ignis.admin" }
+register { "cleararmor", run = cleararmorHandler }
+register { "invsee <target:player>", run = invseeHandler, permission = "px.ignis.mod" }
 -- World & entity API
-register("spawnmob <entity:text>",                                          spawnmobHandler,  "px.ignis.admin")
-register("tagself <tag:text>",                                               tagselfHandler)
-register("worldinfo",                                                        worldinfoHandler)
-register("settime <time:choice=day,night,noon,midnight>",                   settimeHandler,   "px.ignis.admin")
-register("yell <msg:text>",                                                  yellHandler)
-
+register { "spawnmob <entity:text>", run = spawnmobHandler, permission = "px.ignis.admin" }
+register { "tagself <tag:text>", run = tagselfHandler }
+register { "worldinfo", run = worldinfoHandler }
+register { "settime <time:choice=day,night,noon,midnight>", run = settimeHandler, permission = "px.ignis.admin" }
+register { "yell <msg:text>", run = yellHandler }
 -- Scheduler
-register("boom <target:player>",       boomHandler,      "px.ignis.admin")
-register("countdown <seconds:int>",    countdownHandler)
-register("cancelcountdown",            cancelcountdownHandler)
-
+register { "boom <target:player>", run = boomHandler, permission = "px.ignis.admin" }
+register { "countdown <seconds:int>", run = countdownHandler }
+register { "cancelcountdown", run = cancelcountdownHandler }
 -- Personal sidebar
-register("sidebar",                                     sidebarHandler)
-register("sidebarset <title:text> [<line1:text>] [<line2:text>] [<line3:text>]", sidebarsetHandler)
-
+register { "sidebar", run = sidebarHandler }
+register { "sidebarset <title:word> [<line1:word>] [<line2:word>] [<line3:text>]", run = sidebarsetHandler }
 -- Vector arithmetic
-register("vecadd <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>", vecaddHandler)
-register("veceq <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>", veceqHandler)
-
+register { "vecadd <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>", run = vecaddHandler }
+register { "veceq <x1:int> <y1:int> <z1:int> <x2:int> <y2:int> <z2:int>", run = veceqHandler }
 -- World block manipulation
-register("setblock <pos:block_pos> <block:text>",       setblockHandler,    "px.ignis.admin")
-register("getblock <pos:block_pos>",                     getblockHandler)
-register("fillblock <pos1:block_pos> <pos2:block_pos> <block:text>", fillblockHandler, "px.ignis.admin")
-
+register { "setblock <pos:block_pos> <block:text>", run = setblockHandler, permission = "px.ignis.admin" }
+register { "getblock <pos:block_pos>", run = getblockHandler }
+register { "fillblock <pos1:block_pos> <pos2:block_pos> <block:text>", run = fillblockHandler, permission = "px.ignis.admin" }
 -- Particles, sounds, queries
-register("particle <id:text> [<count:int>]",            particleHandler,    "px.ignis.admin")
-register("playsound <id:text> [<volume:double>]",       playsoundHandler)
-register("nearby <radius:double> [<type:text>]",        nearbyHandler)
-register("worldraycast <range:double>",                 worldraycastHandler)
-
+register { "particle <id:word> [<count:int>]", run = particleHandler, permission = "px.ignis.admin" }
+register { "playsound <id:word> [<volume:double>]", run = playsoundHandler }
+register { "nearby <radius:double> [<type:text>]", run = nearbyHandler }
+register { "worldraycast <range:double>", run = worldraycastHandler }
 -- Advanced mc API
-register("worldlist",                                   worldlistHandler)
-register("playerlist",                                  playerlistHandler)
-register("onlinecount",                                 onlinecountHandler)
-register("entitylookup <uuid:text>",                    entitylookupHandler)
-register("dumpentity",                                  dumpentityHandler)
-register("metatables",                                  metatablesHandler)
-
+register { "worldlist", run = worldlistHandler }
+register { "playerlist", run = playerlistHandler }
+register { "onlinecount", run = onlinecountHandler }
+register { "entitylookup <uuid:text>", run = entitylookupHandler }
+register { "dumpentity", run = dumpentityHandler }
+register { "metatables", run = metatablesHandler }
 -- Advanced player methods
-register("actionbar <msg:text>",                        actionbarHandler)
-register("sendtitle <title:text> [<subtitle:text>]",    sendtitleHandler)
-register("suicide",                                     suicideHandler)
-register("healme",                                      healmeHandler)
-register("playersound <id:text> [<volume:double>]",     playersoundHandler)
-register("setitemslot <slot:int> <id:text> [<count:int>]", setitemslotHandler, "px.ignis.admin")
-register("playereffect <id:text> <duration:int> [<amplifier:int>]", playereffectHandler)
-register("removeeffect <id:text>",                      removeeffectHandler)
-register("haseffect <id:text>",                         haseffectHandler)
-register("playerraycast <range:double>",                playerraycastHandler)
-
+register { "actionbar <msg:text>", run = actionbarHandler }
+register { "sendtitle <title:word> [<subtitle:text>]", run = sendtitleHandler }
+register { "suicide", run = suicideHandler }
+register { "healme", run = healmeHandler }
+register { "playersound <id:word> [<volume:double>]", run = playersoundHandler }
+register { "setitemslot <slot:int> <id:word> [<count:int>]", run = setitemslotHandler, permission = "px.ignis.admin" }
+register { "playereffect <id:word> <duration:int> [<amplifier:int>]", run = playereffectHandler }
+register { "removeeffect <id:text>", run = removeeffectHandler }
+register { "haseffect <id:text>", run = haseffectHandler }
+register { "playerraycast <range:double>", run = playerraycastHandler }
 -- Entity NBT & ops
-register("entitynbt <uuid:text>",                       entitynbtHandler,   "px.ignis.admin")
-register("entitydamage <uuid:text> <amount:double>",    entitydamageHandler, "px.ignis.admin")
-register("entityeffect <uuid:text> <id:text> <duration:int>", entityeffectHandler, "px.ignis.admin")
-register("setfire <uuid:text> <ticks:int>",             setfireHandler,     "px.ignis.admin")
-
+register { "entitynbt <uuid:text>", run = entitynbtHandler, permission = "px.ignis.admin" }
+register { "entitydamage <uuid:word> <amount:double>", run = entitydamageHandler, permission = "px.ignis.admin" }
+register { "entityeffect <uuid:word> <id:word> <duration:int>", run = entityeffectHandler, permission = "px.ignis.admin" }
+register { "setfire <uuid:word> <ticks:int>", run = setfireHandler, permission = "px.ignis.admin" }
 -- Structure
-register("structinfo <name:text>",                      structinfoHandler)
-register("structplace <name:text>",                     structplaceHandler, "px.ignis.admin")
-
+register { "structinfo <name:text>", run = structinfoHandler }
+register { "structplace <name:text>", run = structplaceHandler, permission = "px.ignis.admin" }
 -- Chest GUI
-register("shop",                                          shopHandler)
-register("shopadmin",                                     shopadminHandler,   "px.ignis.admin")
-register("addcoins <target:player> <coins:int>",          addcoinsHandler,    "px.ignis.admin")
-
+register { "shop", run = shopHandler }
+register { "shopadmin", run = shopadminHandler, permission = "px.ignis.admin" }
+register { "addcoins <target:player> <coins:int>", run = addcoinsHandler, permission = "px.ignis.admin" }
 -- Shared inventory
-register("sharedchest",                                       sharedchestHandler)
-register("sharedchestrestore",                                sharedchestrestoreHandler, "px.ignis.admin")
-
+register { "sharedchest", run = sharedchestHandler }
+register { "sharedchestrestore", run = sharedchestrestoreHandler, permission = "px.ignis.admin" }
 -- Item details & serialisation
-register("iteminfo",                                    iteminfoHandler)
-register("itemserialise",                               itemserialiseHandler)
-register("itemdeserialise <json:text>",                 itemdeserialiseHandler)
-
+register { "iteminfo", run = iteminfoHandler }
+register { "itemserialise", run = itemserialiseHandler }
+register { "itemdeserialise <json:text>", run = itemdeserialiseHandler }

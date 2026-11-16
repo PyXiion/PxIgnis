@@ -19,7 +19,14 @@ A round goes through four phases:
 - **playing**: the fight;
 - **ending**: the winner celebrates, then everyone returns to the lobby and it is `waiting` again.
 
-The current phase and a timer go into the game state, together with the set of players still in the fight:
+The current phase and a timer go into the game state, together with the set of players still in the fight. The
+phase and the timer are [refs](/libraries/ref): a ref holds a value that other code can follow. `game.phase:get()`
+reads it, `game.phase:set("playing")` replaces it and `game.timer:dec()` subtracts one. Chapter 5 binds the boss bar
+to them, so every read and write of the two goes through these calls:
+
+```lua
+local ref = require "core:ref"
+```
 
 ```lua
 local MIN_PLAYERS = 2
@@ -29,10 +36,10 @@ local ROUND_TIME = 300 -- seconds before a round ends in a draw
 
 ```lua
 local game = {
-    phase = "waiting", -- waiting -> countdown -> playing -> ending
+    phase = ref.new("waiting"), -- waiting -> countdown -> playing -> ending
     players = {},      -- uuid -> Player: everyone who joined
     alive = {},        -- uuid -> true: still fighting (playing phase only)
-    timer = 0,         -- seconds left in the current phase
+    timer = ref.new(0), -- seconds left in the current phase
 }
 ```
 
@@ -44,26 +51,26 @@ One function that runs once a second and moves the game along is the whole game 
 ```lua
 -- Runs once per second and moves the game from phase to phase.
 local function tick()
-    if game.phase == "waiting" then
+    if game.phase:get() == "waiting" then
         if count(game.players) >= MIN_PLAYERS then
-            game.phase = "countdown"
-            game.timer = COUNTDOWN
+            game.phase:set("countdown")
+            game.timer:set(COUNTDOWN)
         end
-    elseif game.phase == "countdown" then
+    elseif game.phase:get() == "countdown" then
         if count(game.players) < MIN_PLAYERS then
-            game.phase = "waiting"
+            game.phase:set("waiting")
             tell("§eNot enough players, the countdown stopped.")
         else
-            game.timer = game.timer - 1
-            if game.timer <= 0 then
+            game.timer:dec()
+            if game.timer:get() <= 0 then
                 startRound()
-            elseif game.timer <= 3 then
-                tell("§e" .. game.timer .. "...")
+            elseif game.timer:get() <= 3 then
+                tell("§e" .. game.timer:get() .. "...")
             end
         end
-    elseif game.phase == "playing" then
-        game.timer = game.timer - 1
-        if game.timer <= 0 then finish(nil) end
+    elseif game.phase:get() == "playing" then
+        game.timer:dec()
+        if game.timer:get() <= 0 then finish(nil) end
     end
 end
 
@@ -83,8 +90,8 @@ second it looks at the state and decides, instead of being somewhere in the midd
 
 ```lua
 local function startRound()
-    game.phase = "playing"
-    game.timer = ROUND_TIME
+    game.phase:set("playing")
+    game.timer:set(ROUND_TIME)
     game.alive = {}
 
     local i = 0
@@ -106,7 +113,7 @@ players than points: with 3 points, players 1, 2, 3, 4, 5 get points 1, 2, 3, 1,
 While a round is running nobody can join:
 
 ```lua
-    elseif game.phase == "playing" or game.phase == "ending" then
+    elseif game.phase:get() == "playing" or game.phase:get() == "ending" then
         player:sendMessage("§eA round is in progress, try again in a moment.")
 ```
 
@@ -117,7 +124,7 @@ five-second celebration:
 
 ```lua
 local function finish(winner)
-    game.phase = "ending"
+    game.phase:set("ending")
 
     if winner then
         for _, player in pairs(game.players) do
@@ -142,7 +149,7 @@ local function finish(winner)
             teleport(player, config.lobby)
         end
         game.alive = {}
-        game.phase = "waiting"
+        game.phase:set("waiting")
     end)
 end
 ```

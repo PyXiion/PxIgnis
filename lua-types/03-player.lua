@@ -70,6 +70,11 @@ function Player:sendMessage(text) end
 ---@field sprite? string                -- e.g. "minecraft:item/diamond", "planefall:item/<id>"
 ---Any other field of the vanilla text component format (`translate`, `object`, `hover_event`, ...) is accepted too.
 
+---Persistent action bar: a string, text component, `Ref` or function. Re-sent every 40 ticks while set; `nil` clears it.
+---Ends on disconnect and reload. Reads the current text.
+---@type string|TextComponent|Ref<string>|fun(): string|nil
+Player.actionBar = nil
+
 ---Sends an action bar message: a string, or a text component table (see TextComponent).
 ---@param text string|TextComponent
 function Player:sendActionBar(text) end

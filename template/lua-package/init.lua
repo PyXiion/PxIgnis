@@ -31,9 +31,12 @@ end)
 
 -- Command: /hello
 -- Registered at load time (top-level). Sends a greeting to the caller.
-register("hello", function(ctx)
-    ctx.player:sendMessage(M.greet(ctx.player.name))
-end)
+register {
+    "hello",
+    run = function(ctx)
+        ctx.player:sendMessage(M.greet(ctx.player.name))
+    end,
+}
 
 -- Optional: expose a small API to other scripts/packages.
 -- local hello = require("pkg:hello_world")

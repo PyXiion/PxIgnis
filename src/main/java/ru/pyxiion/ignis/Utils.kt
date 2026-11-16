@@ -241,7 +241,7 @@ fun Iterable<Pair<LuaValue, LuaValue>>?.toLuaTable(): LuaTable {
 
 fun LuaThread.resumeOrThrow(args: Varargs): Varargs {
     val r = ScriptWatchdog.guard { resume(args) }
-    if (!r.arg1().toboolean()) throw LuaError(r.arg(2).optjstring("Unknown coroutine error"))
+    if (!r.arg1().toboolean()) throw lastError ?: LuaError(r.arg(2).optjstring("Unknown coroutine error"))
     return r
 }
 

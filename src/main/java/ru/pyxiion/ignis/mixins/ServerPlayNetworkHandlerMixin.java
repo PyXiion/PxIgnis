@@ -1,10 +1,13 @@
 package ru.pyxiion.ignis.mixins;
 
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -101,6 +104,23 @@ public abstract class ServerPlayNetworkHandlerMixin {
         if (packet.getAction() != ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND) return;
         if (player.isSpectator()) return;
         if (!GameEvents.swapHands(player)) ci.cancel();
+    }
+
+    // player.held_slot — intercept SET_CARRIED_ITEM (number keys, wheel) once the packet runs on the server thread and
+    // before vanilla changes the slot. A cancelled change keeps the held slot and sends it back to the client.
+    @Inject(
+        method = "handleSetCarriedItem",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/server/level/ServerLevel;)V", shift = At.Shift.AFTER),
+        cancellable = true
+    )
+    private void pxrp$onHeldSlot(ServerboundSetCarriedItemPacket packet, CallbackInfo ci) {
+        int to = packet.getSlot();
+        int from = player.getInventory().getSelectedSlot();
+        if (to == from || to < 0 || to >= Inventory.getSelectionSize()) return;
+        if (!GameEvents.heldSlot(player, from, to)) {
+            ci.cancel();
+            player.connection.send(new ClientboundSetHeldSlotPacket(from));
+        }
     }
 
     @Unique

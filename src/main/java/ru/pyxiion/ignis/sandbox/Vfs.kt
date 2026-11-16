@@ -30,13 +30,19 @@ class Vfs(val roots: List<Path>) {
         "dialog" to Module(loadResource("/dialog.lua"), "@dialog.lua"),
         "display" to Module(loadResource("/display.lua"), "@display.lua"),
         "ui3d" to Module(loadResource("/ui3d.lua"), "@ui3d.lua"),
-        "ref" to Module(loadResource("/ref.lua"), "@ref.lua"),
+        "ui3d.geometry" to Module(loadResource("/ui3d/geometry.lua"), "@ui3d/geometry.lua"),
+        "ui3d.scroll" to Module(loadResource("/ui3d/scroll.lua"), "@ui3d/scroll.lua"),
+        "ui3d.theme" to Module(loadResource("/ui3d/theme.lua"), "@ui3d/theme.lua"),
+        "ui3d.widgets" to Module(loadResource("/ui3d/widgets.lua"), "@ui3d/widgets.lua"),
+        "ui3d.nodes" to Module(loadResource("/ui3d/nodes.lua"), "@ui3d/nodes.lua"),
+        "ui3d.dsl" to Module(loadResource("/ui3d/dsl.lua"), "@ui3d/dsl.lua"),
+        "ui3d.panel" to Module(loadResource("/ui3d/panel.lua"), "@ui3d/panel.lua"),
     )
 
     /** A built-in module, or null for an unknown name (the caller lists [builtinNames]). */
     fun resolveCore(name: String): Module? = builtins[name]
 
-    val builtinNames: List<String> get() = builtins.keys.sorted()
+    val builtinNames: List<String> get() = (builtins.keys + "ref").sorted()
 
     /** A plain module `a/b` of the script roots (`a/b.lua`, then `a/b/init.lua`), earlier root first. */
     fun resolvePlain(relPath: String): Module? = lookup(roots, relPath) { real, file -> "@${real.relativize(file)}" }

@@ -69,24 +69,27 @@ end)
 local display = require "core:display"
 local async = require "async"
 
-register("cache", function(ctx)
-    local p = ctx.player
-    local hit = p:raycast(6)
-    local spot = (hit and hit.hit or p.pos) + vec(0, 1.5, 0)
-    local gem = display.item(p.world, spot, "minecraft:diamond", { scale = 1.5, mode = "fixed" })
-        :spin({ 0, 1, 0 }, 80)
-        :life(400)
-    display.text(p.world, spot + vec(0, 0.8, 0), "§b§lDiamond Cache"):life(400)
+register {
+    "cache",
+    run = function(ctx)
+        local p = ctx.player
+        local hit = p:raycast(6)
+        local spot = (hit and hit.hit or p.pos) + vec(0, 1.5, 0)
+        local gem = display.item(p.world, spot, "minecraft:diamond", { scale = 1.5, mode = "fixed" })
+            :spin({ 0, 1, 0 }, 80)
+            :life(400)
+        display.text(p.world, spot + vec(0, 0.8, 0), "§b§lDiamond Cache"):life(400)
 
-    async.task(function()
-        while gem.valid do
-            gem:flyTo(spot + vec(0, 0.3, 0), 40)
-            async.sleep(40)
-            gem:flyTo(spot, 40)
-            async.sleep(40)
-        end
-    end)
-end)
+        async.task(function()
+            while gem.valid do
+                gem:flyTo(spot + vec(0, 0.3, 0), 40)
+                async.sleep(40)
+                gem:flyTo(spot, 40)
+                async.sleep(40)
+            end
+        end)
+    end,
+}
 ```
 
 ### In-world UI panel
@@ -99,43 +102,46 @@ end)
 local ref = require "core:ref"
 local ui = require "core:ui3d"
 
-register("panel", function(ctx)
-    local p = ctx.player
-    local d = p.dir
-    local len = math.sqrt(d.x * d.x + d.z * d.z)
-    local fx, fz = d.x / len, d.z / len
-    local facing
-    if math.abs(fx) > math.abs(fz) then facing = fx > 0 and "west" or "east"
-    else facing = fz > 0 and "north" or "south" end
+register {
+    "panel",
+    run = function(ctx)
+        local p = ctx.player
+        local d = p.dir
+        local len = math.sqrt(d.x * d.x + d.z * d.z)
+        local fx, fz = d.x / len, d.z / len
+        local facing
+        if math.abs(fx) > math.abs(fz) then facing = fx > 0 and "west" or "east"
+        else facing = fz > 0 and "north" or "south" end
 
-    local score = ref.new(0)
-    local hp = ref.new(1.0)
-    local toggle = ref.new(false)
+        local score = ref.new(0)
+        local hp = ref.new(1.0)
+        local toggle = ref.new(false)
 
-    ui.panel {
-        at = vec(p.pos.x + fx * 3, p.eyePos.y, p.pos.z + fz * 3),
-        facing = facing, width = 3, height = 1.6, world = p.world,
-    } {
-        ui.col { gap = 0.06, pad = 0.12,
-            ui.text { "Arena", size = 0.25 },
-            ui.text("Score: %s", score),
-            ui.bar { value = hp, h = 0.14 },
-            ui.row { gap = 0.06,
-                ui.button { "+1", onClick = function() score:inc() end },
-                ui.button { "Hurt", style = "danger",
-                    onClick = function() hp:update(function(v) return math.max(0, v - 0.2) end) end },
-                ui.button { "Heal", onClick = function() hp:set(1.0) end },
+        ui.panel {
+            at = vec(p.pos.x + fx * 3, p.eyePos.y, p.pos.z + fz * 3),
+            facing = facing, width = 3, height = 1.6, world = p.world,
+        } {
+            ui.col { gap = 0.06, pad = 0.12,
+                ui.text { "Arena", size = 0.25 },
+                ui.text("Score: {score}", { score = score }),
+                ui.bar { value = hp, h = 0.14 },
+                ui.row { gap = 0.06,
+                    ui.button { "+1", onClick = function() score:inc() end },
+                    ui.button { "Hurt", style = "danger",
+                        onClick = function() hp:update(function(v) return math.max(0, v - 0.2) end) end },
+                    ui.button { "Heal", onClick = function() hp:set(1.0) end },
+                },
+                ui.row {
+                    ui.text { "Show diamond? ", align = "left", grow = true },
+                    ui.toggle { value = toggle }
+                },
+                ui.each({1, 2, 3}, function(i) return i end, function(i)
+                    return ui.show(toggle, ui.text { "HELLO #" .. i .. "!!!", ui.item "minecraft:diamond" } )
+                end),
             },
-            ui.row {
-                ui.text { "Show diamond? ", align = "left", grow = true },
-                ui.toggle { value = toggle }
-            },
-            ui.each({1, 2, 3}, function(i)
-                return ui.show(toggle, ui.text { "HELLO #" .. i .. "!!!", ui.icon "minecraft:diamond" } )
-            end),
-        },
-    }
-end)
+        }
+    end,
+}
 ```
 
 ### Live scoreboard
@@ -186,11 +192,16 @@ end)
 Typed arguments, tab completion and permissions come from the signature; `player.data` is saved to disk.
 
 ```lua
-register("pay <amount:int> <target:player>", function(ctx, amount, target)
-    ctx.player.data.balance = (ctx.player.data.balance or 0) - amount
-    target.data.balance     = (target.data.balance or 0) + amount
-    target:sendMessage("Received " .. amount .. " from " .. ctx.player.name)
-end, "px.ignis.pay")
+register {
+    "pay <amount:int> <target:player>",
+    permission = "px.ignis.pay",
+    run = function(ctx)
+        local amount, target = ctx.args.amount, ctx.args.target
+        ctx.player.data.balance = (ctx.player.data.balance or 0) - amount
+        target.data.balance     = (target.data.balance or 0) + amount
+        target:sendMessage("Received " .. amount .. " from " .. ctx.player.name)
+    end,
+}
 ```
 
 ---

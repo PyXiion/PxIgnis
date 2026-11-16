@@ -1,6 +1,6 @@
 # Plugins and script packages
 
-Design: plugin lifecycle and script packages. Reference: `site/src/content/docs/reference/` (Lua API/types per plugin).
+Design: plugin lifecycle and script packages. Reference: `site/src/content/docs/reference/` (core Lua API); plugin pages in `plugins/<name>/docs/` (served at `/reference/<name>/` by `site/src/content.config.ts`).
 
 Two extension layers:
 

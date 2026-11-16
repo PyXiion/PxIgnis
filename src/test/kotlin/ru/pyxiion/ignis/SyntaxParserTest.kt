@@ -6,6 +6,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import ru.pyxiion.ignis.commands.SyntaxNode
 import ru.pyxiion.ignis.commands.SyntaxParser
+import ru.pyxiion.ignis.commands.TypeSpec
+import ru.pyxiion.ignis.commands.parseTypeSpec
 import ru.pyxiion.ignis.commands.generateCommandPaths
 
 class SyntaxParserTest {
@@ -174,4 +176,59 @@ class SyntaxParserTest {
             undoNodes
         )
     }
+
+    @Test
+    fun `parses ranges`() {
+        assertEquals(TypeSpec("int", 1.0, 10.0), parseTypeSpec("int(1,10)"))
+        assertEquals(TypeSpec("int", -5.0, 5.0), parseTypeSpec("int( -5 , 5 )"))
+        assertEquals(TypeSpec("double", 0.5, 2.25), parseTypeSpec("double(0.5,2.25)"))
+        
+        assertEquals(TypeSpec("int"), parseTypeSpec("int"))
+    }
+
+    @Test
+    fun `rejects bad ranges`() {
+        for (bad in listOf("int(5,1)", "int(1)", "int(1,2,3)", "int(a,b)", "int(1.5,3)", "int(,3)", "word(1,2)", "double(1,inf)")) {
+            assertFailsWith<IllegalArgumentException>(bad) { parseTypeSpec(bad) }
+        }
+    }
+
+    @Test
+    fun `range argument in a syntax string`() {
+        val nodes = generateCommandPaths("cmd <n:int(1,5)>").single()
+        assertEquals(SyntaxNode.Argument("n", "int(1,5)", false), nodes[1])
+    }
+
+    @Test
+    fun `new argument types are known`() {
+        for (type in listOf("players", "entities", "item", "block", "vec3", "time", "dimension", "gamemode", "uuid")) {
+            assertEquals(TypeSpec(type), parseTypeSpec(type))
+        }
+    }
+
+    @Test
+    fun `unknown type is rejected`() {
+        val ex = assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd <a:nope>") }
+        assertTrue(ex.message!!.contains("nope"))
+    }
+
+    @Test
+    fun `nothing may follow a text argument`() {
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd <a:text> tail") }
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd <a:text> <b:int>") }
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd <a:text> [<b:text>]") }
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd [a:text] tail") }
+        generateCommandPaths("cmd sub <a:int> <b:text>")
+    }
+
+    @Test
+    fun `first token must be a literal`() {
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("<a:int> cmd") }
+    }
+
+    @Test
+    fun `duplicate argument names are rejected`() {
+        assertFailsWith<IllegalArgumentException> { generateCommandPaths("cmd <a:int> <a:word>") }
+    }
 }
+

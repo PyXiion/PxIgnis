@@ -21,7 +21,9 @@ import ru.pyxiion.ignis.api.manager.DisplayHandle
 import ru.pyxiion.ignis.api.manager.DisplayManager
 import ru.pyxiion.ignis.api.manager.TransformSpec
 import ru.pyxiion.ignis.api.util.ItemBuilder
+import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.api.util.Text
+import ru.pyxiion.ignis.api.util.TextDisplayFlags
 import ru.pyxiion.ignis.api.wrapper.ItemStackWrap
 import ru.pyxiion.luanova.vm2.LuaError
 import ru.pyxiion.luanova.vm2.LuaTable
@@ -109,7 +111,11 @@ object DisplayLib {
             "transform" -> { h.transform = parseTransform(v); h.applyTransform() }
             "interp" -> d!!.transformationInterpolationDuration = intIn(name, v, 0, Int.MAX_VALUE)
             "teleport" -> d!!.posRotInterpolationDuration = intIn(name, v, 0, 59)
-            "billboard" -> d!!.billboardConstraints = parseBillboard(v.checkjstring())
+            "billboard" -> {
+                d!!.billboardConstraints = TextDisplayFlags.parseBillboard(v.checkjstring()) {
+                    LuaError("display billboard '$it' (known: fixed, vertical, horizontal, center)")
+                }
+            }
             "brightness" -> d!!.brightnessOverride = parseBrightness(v)
             "glow" -> {
                 if (v.isboolean()) {
@@ -146,13 +152,18 @@ object DisplayLib {
                 )
             }
             "block" -> (e as Display.BlockDisplay).setBlockState(parseBlock(v.checkjstring()))
-            "text" -> (e as Display.TextDisplay).text = Text.fromLua(v, "display text")
+            "text" -> h.reactive.bind("text", v) { (e as Display.TextDisplay).text = Reactive.component(it, "display text") }
             "background" -> (e as Display.TextDisplay).backgroundColor = v.checklong().toInt()
             "opacity" -> (e as Display.TextDisplay).textOpacity = intIn(name, v, 0, 255).toByte()
             "lineWidth" -> (e as Display.TextDisplay).lineWidth = intIn(name, v, 1, Int.MAX_VALUE)
-            "align" -> setAlign(e as Display.TextDisplay, v.checkjstring())
-            "textShadow" -> setFlag(e as Display.TextDisplay, Display.TextDisplay.FLAG_SHADOW, v.toboolean())
-            "seeThrough" -> setFlag(e as Display.TextDisplay, Display.TextDisplay.FLAG_SEE_THROUGH, v.toboolean())
+            "align" -> {
+                val align = TextDisplayFlags.parseAlign(v.checkjstring()) {
+                    LuaError("display align '$it' (known: left, center, right)")
+                }
+                TextDisplayFlags.setAlign(e as Display.TextDisplay, align)
+            }
+            "textShadow" -> TextDisplayFlags.setShadow(e as Display.TextDisplay, v.toboolean())
+            "seeThrough" -> TextDisplayFlags.setSeeThrough(e as Display.TextDisplay, v.toboolean())
             "hitbox" -> {
                 val i = e as Interaction
                 val t = v.checktable()
@@ -178,14 +189,6 @@ object DisplayLib {
         return if (pos.isnil()) default else pos.checkdouble()
     }
 
-    private fun parseBillboard(s: String): Display.BillboardConstraints = when (s) {
-        "fixed" -> Display.BillboardConstraints.FIXED
-        "vertical" -> Display.BillboardConstraints.VERTICAL
-        "horizontal" -> Display.BillboardConstraints.HORIZONTAL
-        "center" -> Display.BillboardConstraints.CENTER
-        else -> throw LuaError("display billboard '$s' (known: fixed, vertical, horizontal, center)")
-    }
-
     /** `false` clears the override (world light); a number is both channels; `{block, sky}` or `{block=, sky=}`. */
     private fun parseBrightness(v: LuaValue): Brightness? {
         if (v.isboolean() && !v.toboolean()) return null
@@ -201,22 +204,6 @@ object DisplayLib {
         BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, s, false).blockState()
     } catch (e: CommandSyntaxException) {
         throw LuaError("display block '$s': ${e.message}")
-    }
-
-    private fun setFlag(e: Display.TextDisplay, flag: Byte, on: Boolean) {
-        val cur = e.flags.toInt()
-        e.flags = (if (on) cur or flag.toInt() else cur and flag.toInt().inv()).toByte()
-    }
-
-    private fun setAlign(e: Display.TextDisplay, s: String) {
-        val cleared = e.flags.toInt() and Display.TextDisplay.FLAG_ALIGN_LEFT.toInt().inv() and
-            Display.TextDisplay.FLAG_ALIGN_RIGHT.toInt().inv()
-        e.flags = when (s) {
-            "left" -> cleared or Display.TextDisplay.FLAG_ALIGN_LEFT.toInt()
-            "right" -> cleared or Display.TextDisplay.FLAG_ALIGN_RIGHT.toInt()
-            "center" -> cleared
-            else -> throw LuaError("display align '$s' (known: left, center, right)")
-        }.toByte()
     }
 
     // -- transform ---------------------------------------------------------------------------------------------

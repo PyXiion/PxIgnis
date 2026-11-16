@@ -68,6 +68,8 @@ config and internals are allowed and expected whenever they make the design simp
 
 ## Writing docs (mandatory)
 
+Read `agent_docs/writing-docs.md` before writing or editing any doc.
+
 Docs describe the current state only. History belongs in the changelog and commit messages.
 - No change narration: never "X instead of Y", "we have X, not Y", "no longer does Y", "now does X", "was removed",
   "previously", "new". Write what the thing is and does.
