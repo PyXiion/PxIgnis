@@ -1419,4 +1419,133 @@ class Ui3dLuaTest {
             """.trimIndent()
         )
     }
+
+    @Test
+    fun `wrapText breaks words, long words, newlines and cuts with an ellipsis`() {
+        run(
+            """
+            local px = 0.2 / 9 -- one pixel of advance at size 0.2
+            local function wrap(s, w, o) return ui.wrapText(s, w and w * px, o) end
+            local function same(lines, want, what)
+                eq(#lines, #want, (what or "") .. " line count")
+                for i, l in ipairs(want) do eq(lines[i], l, (what or "") .. " line " .. i) end
+            end
+            -- advances (px): letters and digits 6, except f k 5, i 2, l 3, t 4; space 4; "…" 8
+
+            same(wrap("one two three four", 40), { "one two", "three", "four" })
+            same(wrap("one two", 38), { "one two" }, "exact fit")
+            same(wrap("one two", 37), { "one", "two" }, "one px short")
+            same(wrap("short", nil), { "short" })
+            same(wrap("a  b", 100), { "a b" }, "runs of spaces collapse")
+            -- a word longer than the line is broken, and the next word follows on the last piece
+            same(wrap("abcdefghij kl", 24), { "abcd", "efgh", "ij kl" })
+            same(wrap("abcdefghij kl", 36), { "abcdef", "ghij kl" })
+            -- newline forces a break; empty paragraphs are empty lines
+            same(wrap("ab\ncd ef\n\ngh", 200), { "ab", "cd ef", "", "gh" })
+            same(wrap("ab\ncd", nil), { "ab", "cd" })
+            same(wrap("ab", 0), { "a", "b" }, "never narrower than one character")
+            local _, w = wrap("one two three four", 40)
+            near(w, 38 * px, "width of the widest line")
+
+            -- narrow glyphs fit more per line than wide ones
+            same(wrap("iiiiiiiiii", 20), { "iiiiiiiiii" }, "10 x 2 px")
+            same(wrap("WWWWWWWWWW", 20), { "WWW", "WWW", "WWW", "W" }, "wide letters")
+
+            -- maxLines: the last line ends with an ellipsis and still fits
+            same(wrap("one two three four", 40, { maxLines = 2 }), { "one two", "three\226\128\166" })
+            same(wrap("one two three four", 40, { maxLines = 1 }), { "one tw\226\128\166" })
+            same(wrap("abcdefghij", 30, { maxLines = 1 }), { "abc\226\128\166" })
+            same(wrap("1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6", 40, { maxLines = 2 }), { "1 2 3 4", "5 6 7\226\128\166" }, "no space before the ellipsis")
+            same(wrap("one two", 40, { maxLines = 2 }), { "one two" }, "no ellipsis when nothing is cut")
+
+            -- Cyrillic uses the vanilla bitmap advances (к 5, д 7, ы 7, others 6), not the byte count
+            local lines, cw = wrap("Привет мир как дела", 70)
+            same(lines, { "Привет мир", "как дела" })
+            near(cw, 58 * px); near(cw, ui.partsWidth({ "Привет мир" }, 0.2))
+            same(wrap("Алмазный меч", 50, { maxLines = 1 }), { "Алмазн\226\128\166" }, "cut Cyrillic on character bounds")
+            -- format codes have no width
+            same(wrap("\194\167cabc \194\167ldef", 100), { "\194\167cabc \194\167ldef" })
+            near(ui.partsWidth({ "\194\167cabc" }, 0.2), 18 * px)
+            -- a sentence from Planefall: the old 6-px-per-character estimate said 330 px, the font says 289
+            near(ui.partsWidth({ "Вампирический II: 3% вампиризма. На III: 5% вампиризма." }, 0.2), 289 * px)
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `wrapped text sizes col and row layouts and follows its ref`() {
+        run(
+            """
+            local px = 0.2 / 9
+            local text = ref.new("one two three four")
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 40 * px + 0.2, world = world } {
+                ui.col { pad = 0.1, gap = 0.1,
+                    ui.text { text, wrap = true, id = "t" },
+                    ui.text { "tail", id = "tail" },
+                },
+            }
+            local t, tail = p:get("t"), p:get("tail")
+            eq(#t.lines, 3); near(t.rect.h, 3 * 0.2); near(t.rect.w, 40 * px)
+            near(tail.rect.y, 0.1 + 3 * 0.2 + 0.1, "the next widget sits below the wrapped lines")
+            local label
+            for _, k in ipairs(cores) do if k.kind == "text" and k.props.text and k.props.text.text == "one two\nthree\nfour" then label = k end end
+            assert(label, "one display holds the lines joined by newlines")
+            eq(label.props.align, "left", "wrapped text is left aligned by default")
+
+            text:set("1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6")
+            eq(#t.lines, 4); near(t.rect.h, 4 * 0.2)
+            near(tail.rect.y, 0.1 + 4 * 0.2 + 0.1, "relayout after the ref changed")
+            eq(label.props.text.text, "1 2 3 4\n5 6 7 8\n9 0 1 2\n3 4 5 6")
+
+            t:set { maxLines = 2 }
+            eq(#t.lines, 2); eq(label.props.text.text, "1 2 3 4\n5 6 7\226\128\166")
+            near(tail.rect.y, 0.1 + 2 * 0.2 + 0.1)
+            p:remove()
+
+            -- in a row the wrapped text takes the width the siblings leave and reports its widest line
+            local q = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world } {
+                ui.row { gap = 0.1,
+                    ui.box { w = 1, h = 0.2 },
+                    ui.text { "aa bb cc dd ee ff gg hh", wrap = true, id = "r" },
+                },
+            }
+            local r = q:get("r")
+            local avail = 2 - 1 - 0.1
+            assert(r.rect.w <= avail + 1e-9, "fits the room left")
+            eq(#r.lines, 4); near(r.rect.h, 4 * 0.2)
+            q:remove()
+
+            -- without `wrap` nothing changes: one line, width from the glyph advances
+            local s = ui.panel { at = { x = 0, y = 64, z = 0 }, world = world } { ui.text { "one two three", id = "s" } }
+            local n = s:get("s")
+            eq(n.lines, nil); near(n.rect.h, 0.2); near(n.rect.w, 70 * px)
+            s:remove()
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `list rows with wrapped text size the list by their lines and re-wrap with the items`() {
+        run(
+            """
+            local px = 0.2 / 9
+            local items, offset = ref.new({ "one two three four", "ab" }), ref.new(0)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 50 * px, world = world } {
+                ui.row {
+                    ui.list { id = "l", rows = 2, items = items, scroll = offset, grow = true,
+                        render = function(item, i) return ui.text { id = "r" .. i, item, wrap = true } end },
+                    ui.scrollbar { id = "sb", w = 0.1, rows = 2, total = 2, scroll = offset },
+                },
+            }
+            local l = p:get("l")
+            eq(#p:get("r1").lines, 3); eq(#p:get("r2").lines, 1)
+            near(l.rect.h, 4 * 0.2, "the list is as tall as the lines of its rows")
+            near(p:get("r2").rect.y, p:get("r1").rect.y + 3 * 0.2, "the second row sits below the wrapped one")
+            items:set({ "ab", "ab" })
+            eq(#p:get("r1").lines, 1)
+            near(l.rect.h, 2 * 0.2, "a changed item re-wraps and the list shrinks")
+            p:remove()
+            """.trimIndent()
+        )
+    }
 }

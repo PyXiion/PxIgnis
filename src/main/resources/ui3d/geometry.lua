@@ -71,21 +71,47 @@ end
 
 local measure
 
-local function intrinsic(node)
+local function intrinsic(node, avail)
     local m = node.measure
-    if m then return m(node) end
+    if m then return m(node, avail) end
     return 0, 0
 end
 
-function measure(node)
+-- A wrapped text or a growing child (a `ui.list` that wraps its rows) takes the width its row parent has left after the
+-- other children.
+local function wraps(node) return node.kind == "text" and node.p.wrap and not node.p.parts end
+
+-- Size of `node`. `avail`: the width its parent can give it (nil: unbounded); only wrapping text reads it.
+function measure(node, avail)
     local p, kind = node.p, node.kind
     local w, h = 0, 0
+    avail = p.w or avail
     if kind == "col" or kind == "row" or kind == "stack" then
         local kids = flat(node)
         local gap, pad = p.gap or 0, p.pad or 0
         local main, cross = 0, 0
-        for _, c in ipairs(kids) do
-            local cw, ch = measure(c)
+        local inner = avail and math.max(avail - 2 * pad, 0)
+        local sizes, flexible, used = {}, 0, gap * math.max(#kids - 1, 0)
+        for i, c in ipairs(kids) do
+            if kind == "row" and (wraps(c) or growOf(c) > 0) then
+                flexible = flexible + 1
+            else
+                local cw, ch = measure(c, inner)
+                sizes[i] = { cw, ch }
+                used = used + cw
+            end
+        end
+        if flexible > 0 then
+            local share = inner and math.max(inner - used, 0) / flexible
+            for i, c in ipairs(kids) do
+                if not sizes[i] then
+                    local cw, ch = measure(c, share)
+                    sizes[i] = { cw, ch }
+                end
+            end
+        end
+        for i in ipairs(kids) do
+            local cw, ch = sizes[i][1], sizes[i][2]
             if kind == "col" then main, cross = main + ch, math.max(cross, cw)
             elseif kind == "row" then main, cross = main + cw, math.max(cross, ch)
             else w, h = math.max(w, cw), math.max(h, ch) end
@@ -98,7 +124,7 @@ function measure(node)
             else w, h = main + 2 * pad, cross + 2 * pad end
         end
     else
-        w, h = intrinsic(node)
+        w, h = intrinsic(node, avail)
     end
     if p.w then w = p.w end
     if p.h then h = p.h end
@@ -162,7 +188,7 @@ end
 --- Lays `root` out in a `w` x `h` box (either may be nil: the natural size). Sets `rect` on every node; returns the
 --- size used.
 function ui.layout(root, w, h)
-    measure(root)
+    measure(root, w)
     w, h = w or root.nw, h or root.nh
     arrange(root, 0, 0, w, h)
     return w, h

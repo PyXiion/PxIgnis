@@ -51,6 +51,8 @@
 
 ---@class Ui3dTextProps : Ui3dLabelProps
 ---@field align? Ui3dProp<"left"|"center"|"right">
+---@field wrap? Ui3dProp<boolean>      -- word-wrap a plain `text` to the width the parent gives (not text with icons)
+---@field maxLines? Ui3dProp<integer>  -- with `wrap`: cut after this many lines, the last ends with "…"
 
 ---@class Ui3dButtonProps : Ui3dLabelProps
 ---@field bg? Ui3dProp<integer>
@@ -303,6 +305,16 @@ function Ui3dLib.resolveIcon(spec, theme) end
 ---@param spec Ui3dIconDef
 ---@return table
 function Ui3dLib.iconComponent(spec) end
+
+---Word wrap as `ui.text { wrap = true }` does it: `\n` breaks, long words are split, `maxLines` cuts with `…`.
+---`maxWidth` in blocks (nil: only `\n` breaks), `opts.size` the text size (default 0.2). Returns the lines and the
+---width of the widest one in blocks. Widths are the vanilla font's glyph advances, as in rendering (`§` codes none).
+---@param text string
+---@param maxWidth? number
+---@param opts? {size?: number, maxLines?: integer}
+---@return string[] lines
+---@return number width
+function Ui3dLib.wrapText(text, maxWidth, opts) end
 
 ---Width in blocks of a line of text parts (strings and icon descriptors) at text size `size`.
 ---@param parts (string|table)[]

@@ -30,7 +30,7 @@ return {
     layout = geometry.layout, hit = geometry.hit,
     theme = styles.theme, resolveStyle = styles.resolveStyle, itemSprite = styles.itemSprite,
     resolveIcon = styles.resolveIcon, iconComponent = styles.iconComponent,
-    partsWidth = widgets.partsWidth,
+    partsWidth = widgets.partsWidth, wrapText = widgets.wrapText,
     col = dsl.col, row = dsl.row, stack = dsl.stack, text = dsl.text, button = dsl.button, icon = dsl.icon,
     item = dsl.item, head = dsl.head, bar = dsl.bar, toggle = dsl.toggle, box = dsl.box, show = dsl.show,
     each = dsl.each, list = dsl.list, scrollbar = dsl.scrollbar,
