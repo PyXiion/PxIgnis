@@ -682,6 +682,42 @@ class Ui3dLuaTest {
     }
 
     @Test
+    fun `a per-player panel with shared refs keeps a constant number of displays across range exits and re-entries`() {
+        run(
+            """
+            local sel, title, rows = ref.new(false), ref.new("a"), ref.new({ { k = "x", n = "X" }, { k = "y", n = "Y" } })
+            local scroll = ref.new(0)
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 2, world = world, range = 10 } (function(pl)
+                return ui.col {
+                    ui.show(function() return sel:get() ~= false end, ui.text(function() return title:get() end)),
+                    ui.text(function() return title:get() end),
+                    ui.list { rows = 3, items = rows, scroll = scroll, key = function(r) return r.k end,
+                        render = function(r) return ui.button { r.n } end },
+                }
+            end)
+            local viewer = player(0, 64, 3, 0, 0, -1)
+            mc.players[1] = viewer
+            p:update()
+            local base = liveCores()
+            assert(base > 0)
+            for i = 1, 4 do
+                sel:set(i % 2 == 0 and "k" or false)
+                title:set("t" .. i)
+                viewer.pos.x = 30
+                tick(1)
+                eq(liveCores(), 0, "nothing left after exit " .. i)
+                viewer.pos.x = 0
+                tick(1)
+                sel:set(false)
+                eq(liveCores(), base, "same count after re-entry " .. i)
+            end
+            p:remove()
+            eq(liveCores(), 0)
+            """.trimIndent()
+        )
+    }
+
+    @Test
     fun `toggle click plays its press sound and shows no press look`() {
         run(
             """
