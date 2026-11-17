@@ -78,8 +78,10 @@ local function intrinsic(node, avail)
 end
 
 -- A wrapped text or a growing child (a `ui.list` that wraps its rows) takes the width its row parent has left after the
--- other children.
+-- other children. A growing `box` is a spacer: it measures 0 and only receives the leftover on arrange, so it must not
+-- take a share of the width from a wrapped text next to it.
 local function wraps(node) return node.kind == "text" and node.p.wrap and not node.p.parts end
+local function sharesWidth(node) return wraps(node) or (growOf(node) > 0 and node.kind ~= "box") end
 
 -- Size of `node`. `avail`: the width its parent can give it (nil: unbounded); only wrapping text reads it.
 function measure(node, avail)
@@ -93,7 +95,7 @@ function measure(node, avail)
         local inner = avail and math.max(avail - 2 * pad, 0)
         local sizes, flexible, used = {}, 0, gap * math.max(#kids - 1, 0)
         for i, c in ipairs(kids) do
-            if kind == "row" and (wraps(c) or growOf(c) > 0) then
+            if kind == "row" and sharesWidth(c) then
                 flexible = flexible + 1
             else
                 local cw, ch = measure(c, inner)

@@ -1548,4 +1548,26 @@ class Ui3dLuaTest {
             """.trimIndent()
         )
     }
+
+    @Test
+    fun `a grow spacer next to a wrapped text takes no share of the row width`() {
+        run(
+            """
+            local px = 0.2 / 9
+            -- icon 20 px, text, spacer, fixed price 30 px in a 200 px row: the text gets everything but the fixed parts
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, width = 200 * px, world = world } {
+                ui.row { w = 200 * px, align = "center",
+                    ui.box { w = 20 * px },
+                    ui.text { "Alpha beta gamma", wrap = true, maxLines = 1, id = "name" },
+                    ui.box { grow = true, id = "gap" },
+                    ui.box { w = 30 * px },
+                },
+            }
+            eq(p:get("name").lines[1], "Alpha beta gamma", "the name is not cut to half of the free width")
+            near(p:get("name").rect.x, 20 * px)
+            near(p:get("gap").rect.w, 200 * px - 20 * px - p:get("name").rect.w - 30 * px, "the spacer takes what is left")
+            p:remove()
+            """.trimIndent()
+        )
+    }
 }
