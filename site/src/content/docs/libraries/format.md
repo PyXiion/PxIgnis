@@ -3,39 +3,37 @@ title: format
 description: String templates with placeholders, plain or reactive.
 ---
 
-`core:format` renders templates with `{path}` and `{expr}` placeholders. `{{` and `}}` are literal braces. This page
-defines the template language; [simple](/libraries/simple) and [ui3d text](/libraries/ui3d/text) use it too.
+`core:format` compiles string templates with `{path}` and `{expr}` placeholders. Escape literal braces as `{{` and `}}`.
 
 ```lua
 local format = require "core:format"
+
+local render = format("{p.name} has {count} apples")
+print(render({ p = { name = "Alex" }, count = 3 })) -- prints "Alex has 3 apples"
 ```
 
-## format(template)
+[simple](/libraries/simple) and [ui3d text](/libraries/ui3d/text) use the same template syntax.
 
-Compiles the template once and returns `render(args) -> string`.
+## Template syntax
+
+- `{path}` reads nested fields from `args`, such as `{p.name}`. Any non-positional placeholder that is not a dotted path is evaluated as a Lua expression over `args`, such as `{n * 2}` or `{hp / max}`.
+- `{}` takes the next positional argument from the array part of `args`, and `{N}` takes `args[N]` starting at `1`. Mixing `{}` and `{N}` in the same template or using `{0}` raises a compile error.
+- [Refs](/libraries/ref) are read via `get()`, and functions are called repeatedly until a plain value is reached. Inside expressions, refs are unwrapped while functions remain callable.
+
+## Reference
+
+### `format(template)`
+
+Compiles `template` once and returns `render(args) -> string`.
 
 ```lua
-local render = format("{p.name} has {count} apples")
-render({ p = { name = "Alex" }, count = 3 })   -- "Alex has 3 apples"
-format("{{count}} = {count}")({ count = 3 })     -- "{count} = 3"
-format("{2} killed {1}")({ "Alex", "Steve" })   -- "Steve killed Alex"
+format("{{count}} = {count}")({ count = 3 }) -- returns "{count} = 3"
+format("{2} tagged {1}")({ "Alex", "Steve" }) -- returns "Steve tagged Alex"
 ```
 
-## Template language
+### `format.computed(template, args)`
 
-- `{path}`, a dotted name such as `{p.name}`, reads `args` along that path. Any other placeholder that is not positional
-  is a Lua expression over `args`: `{n * 2}`, `{hp / max}`.
-- `{}` takes the next positional argument (the array part of `args`), and `{N}` takes `args[N]`, counting from 1.
-  A template uses one of the two forms: mixing them is an error at compile time, and `{0}` is an error. Named and
-  positional arguments can share a table.
-- A [ref](/libraries/ref) is read through `get()`, a function is called, and this repeats until the value is
-  neither: at every segment of a path, and at the end. In an expression, refs are read and functions stay callable.
-  Positional arguments are unwrapped and tracked like named ones.
-
-## format.computed(template, args)
-
-Returns a read-only [`ref.computed`](/libraries/ref) string. Each placeholder tracks the refs it reads, so the
-string is rebuilt when one of them changes. Literal text tracks nothing.
+Returns a read-only [`ref.computed`](/libraries/ref) string that updates whenever any tracked ref in `args` changes.
 
 ```lua
 local ref = require "core:ref"
@@ -43,13 +41,12 @@ local hp = ref.new(20)
 
 local line = format.computed("HP {hp}/{max}", { hp = hp, max = 20 })
 line:watch(function(new) print(new) end)
-hp:set(15)   -- prints "HP 15/20"
+hp:set(15) -- prints "HP 15/20"
 ```
 
-## format.broadcast(template)
+### `format.broadcast(template)`
 
-Returns `fn(args)` that renders the template and broadcasts it to chat. [`simple.register`](/libraries/simple) does
-the same for a command and its arguments.
+Returns `fn(args)` that renders `template` and broadcasts the result to chat.
 
 ```lua
 local shout = format.broadcast("[{p.name}] {message}")

@@ -1,62 +1,47 @@
 ---
 title: Basic Commands
-description: Complete examples of common command patterns.
+description: Common command patterns with permissions, choices, and formatting.
 ---
 
-## 1. Fart Command
+These examples show common command patterns using `register`, typed arguments, and `core:format`.
+
+## Roleplay broadcast
 
 ```lua
-local heart = particle("heart")
+local format = require "core:format"
+local announce = format.broadcast("*{p.name} salutes {t.name}*")
 
 register {
-    "fart",
-    run = function(ctx)
-        local p = ctx.player
-        local pos = p.pos
-        p.world:playSound("minecraft:entity.player.burp", pos, 1.0, 1.0)
-        p.world:emit(heart, vec(pos.x, pos.y + 1, pos.z), { count = 5, spread = 0.5 })
-        p:sendMessage("You farted!")
-    end,
-}
-```
-
-## 2. RP Kill Command
-
-```lua
-register {
-    "rp kill <target:player>",
+    "rp salute <target:player>",
     permission = "px.ignis.rp",
     run = function(ctx)
-        local target = ctx.args.target
-        local format = require "core:format"
-        local announce = format.broadcast("*{p.name} kills {t.name}*")
-        announce({p = ctx.player, t = target})
-        target:damage(1000)
+        announce({ p = ctx.player, t = ctx.args.target })
     end,
 }
 ```
 
-## 3. Gamemode Command
+## Gamemode switcher
 
 ```lua
 register {
     "gamemode <mode:choice=survival,creative,adventure,spectator> [<target:player>]",
+    permission = "px.ignis.gamemode",
     run = function(ctx)
-        local t = ctx.args.target or ctx.player
-        t.gamemode = ctx.args.mode
-        t:sendMessage("Setting gamemode to " .. ctx.args.mode)
+        local target = ctx.args.target or ctx.player
+        target.gamemode = ctx.args.mode
+        target:sendMessage("Gamemode set to " .. ctx.args.mode)
     end,
 }
 ```
 
-## 4. Kick Command
+## Kick with optional reason
 
 ```lua
 register {
     "kick <target:player> [<reason:text>]",
     permission = "px.ignis.kick",
     run = function(ctx)
-        local msg = ctx.args.reason or "You have been kicked"
+        local msg = ctx.args.reason or "You have been kicked."
         ctx.args.target:kick(msg)
     end,
 }

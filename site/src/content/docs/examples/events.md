@@ -1,9 +1,11 @@
 ---
 title: Events
-description: Complete examples of event-driven scripts.
+description: Examples of event listeners, cancellation, and handler priorities.
 ---
 
-## 1. Welcome Message
+These examples demonstrate reacting to player chat and block events with `mc.on`.
+
+## Join announcement
 
 ```lua
 mc.on("player.join", function(e)
@@ -11,51 +13,50 @@ mc.on("player.join", function(e)
 end)
 ```
 
-## 2. Bad Word Filter
+## Chat word filter
 
 ```lua
-local badWords = {"badword1", "badword2", "badword3"}
+local blockedWords = { "badword1", "badword2", "badword3" }
 
 mc.on("player.chat", function(e)
-    for _, word in ipairs(badWords) do
-        if e.message:lower():find(word) then
+    local lower = e.message:lower()
+    for _, word in ipairs(blockedWords) do
+        if lower:find(word, 1, true) then
             e.player:sendMessage("Watch your language!")
-            e:cancel() -- the message is not sent
+            e:cancel()
             return
         end
     end
 end, { priority = "high" })
 ```
 
-## 3. Block Break Protection
+## Block protection
 
 ```lua
 mc.on("block.break", function(e)
     if e.block == "minecraft:bedrock" then
-        e.player:sendMessage("You cannot break bedrock!")
+        e.player:sendMessage("You cannot break bedrock.")
         e:cancel()
     end
 end)
-```
 
-## 4. TNT Placement Prevention
-
-```lua
 mc.on("block.place", function(e)
     if e.block == "minecraft:tnt" then
-        e.player:sendMessage("TNT is disabled on this server!")
+        e.player:sendMessage("TNT placement is disabled.")
         e:cancel()
     end
 end)
 ```
 
-## 5. Audit Log That Sees Cancelled Actions
+## Audit log
 
-Runs last and also receives events that other handlers cancelled:
+Run at `lowest` priority with `receiveCancelled = true` to log both allowed and denied actions:
 
 ```lua
 mc.on("block.break", function(e)
     local status = e.cancelled and "denied" or "ok"
-    print(("%s broke %s at %d %d %d: %s"):format(e.player.name, e.block, e.pos.x, e.pos.y, e.pos.z, status))
+    print(("%s broke %s at %d %d %d: %s"):format(
+        e.player.name, e.block, e.pos.x, e.pos.y, e.pos.z, status
+    ))
 end, { priority = "lowest", receiveCancelled = true })
 ```

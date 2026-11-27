@@ -1,9 +1,9 @@
 ---
 title: Libraries
-description: PxIgnis ships with bundled Lua libraries that can be loaded via require().
+description: Built-in Lua libraries bundled with PxIgnis.
 ---
 
-PxIgnis includes several Lua libraries in. Load them with `require()`:
+PxIgnis bundles standard Lua modules under the `core:` namespace. Load them with `require()`:
 
 ```lua
 local format = require "core:format"
@@ -17,26 +17,24 @@ local ref = require "core:ref"
 local ui = require "core:ui3d"
 ```
 
-## Available Libraries
+## Bundled libraries
 
-| Library                         | Description                                           |
-|---------------------------------|-------------------------------------------------------|
-| [format](/libraries/format)     | Text templates, plain or reactive                         |
-| [simple](/libraries/simple)     | Concise command registration with built-in formatting |
-| [chestgui](/libraries/chestgui) | Chest-based GUI creation                              |
-| [items](/libraries/items)       | Custom item templates with scripted callbacks         |
-| [particles](/libraries/particles) | Tick-driven particle effects: shapes, sequences, loops |
-| [dialog](/libraries/dialog)     | Server dialogs with inputs and click handlers |
-| [display](/libraries/display)   | Virtual display entities: items, blocks, text, rigs, timelines, bars |
-| [ref](/libraries/ref)           | Reactive values: watchers, effects, computed values |
-| [ui3d](/libraries/ui3d)         | In-world UI panels: layout, buttons, bars, hover and click, bound to refs |
+| Library | Purpose |
+|---|---|
+| [`core:format`](/libraries/format) | String and reactive text templates |
+| [`core:simple`](/libraries/simple) | One-line broadcast commands |
+| [`core:chestgui`](/libraries/chestgui) | Chest inventory menus with click callbacks |
+| [`core:items`](/libraries/items) | Custom item templates with event callbacks |
+| [`core:particles`](/libraries/particles) | Tick-driven particle shapes and sequences |
+| [`core:dialog`](/libraries/dialog) | Server dialogs with validated inputs and buttons |
+| [`core:display`](/libraries/display) | Packet-only items, blocks, text, rigs, and timelines |
+| [`core:ref`](/libraries/ref) | Reactive state, watchers, computed values, and effects |
+| [`core:ui3d`](/libraries/ui3d) | Interactive in-world 3D UI panels |
 
-## Loading from Subdirectories
+## Loading local modules
 
-Files in subdirectories of `config/ignis/` can be loaded using dot notation:
+Load Lua files from subdirectories of `config/ignis/` using dot notation:
 
 ```lua
-local utils = require "libs.utils"
+local utils = require "libs.utils" -- loads config/ignis/libs/utils.lua
 ```
-
-This resolves to `config/ignis/libs/utils.lua`.

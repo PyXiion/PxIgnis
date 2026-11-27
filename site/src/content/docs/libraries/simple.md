@@ -1,54 +1,35 @@
 ---
 title: simple
-description: Register commands with built-in formatting and broadcasting using simple.register().
+description: Register broadcast commands in one call using core:simple.
 ---
 
-`core:simple` wraps `register` and [format](/libraries/format) into one function.
-
-## Loading
+`core:simple` combines `register` and [`core:format`](/libraries/format) for commands that broadcast a formatted message.
 
 ```lua
 local simple = require "core:simple"
+
+simple.register("throw <target:player>", "*{p.name} throws a snowball at {target.name}*")
 ```
 
-## simple.register(syntax, template, range?, overlay?)
+Every `<name:type>` argument in `syntax` is passed to `template` by name. `p` is reserved for the player who ran the command.
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `syntax` | `string` | Command syntax string |
-| `template` | `string` | Template rendered with [`core:format`](/libraries/format) |
-| `range` | `number?` | If > 0, uses `world:broadcastInRange` instead of global broadcast |
-| `overlay` | `bool?` | If `true`, sends to the action bar instead of chat |
+## Reference
 
-Every `<name:type>` of the syntax is available to the template under its name; `p` is the player who ran the
-command, so `p` cannot be an argument name.
+### `simple.register(syntax, template, range?, overlay?)`
 
-## Examples
+Registers a command from `syntax` that broadcasts `template` when executed.
 
-Broadcast a message when a player throws a fireball (global chat):
-
-```lua
-simple.register("throw <target:player>",
-    "*{p.name} throws a fireball at {target.name}*")
-```
-
-Broadcast in range (50 blocks):
+| Parameter | Type | Description |
+|---|---|---|
+| `syntax` | `string` | Command signature |
+| `template` | `string` | [`core:format`](/libraries/format) template |
+| `range` | `number?` | Broadcast radius in blocks (`world:broadcastInRange` when > 0) |
+| `overlay` | `boolean?` | Send to action bar instead of chat when `true` |
 
 ```lua
-simple.register("yell <message:text>",
-    "{p.name} yells: {message}", 50)
-```
+-- Broadcast within 50 blocks
+simple.register("yell <message:text>", "{p.name} yells: {message}", 50)
 
-As an action bar message:
-
-```lua
-simple.register("announce <message:text>",
-    "{message}", nil, true)
-```
-
-With range and overlay:
-
-```lua
-simple.register("localmsg <message:text>",
-    "{message}", 50, true)
+-- Action bar broadcast
+simple.register("announce <message:text>", "{message}", nil, true)
 ```

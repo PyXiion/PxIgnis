@@ -1,23 +1,33 @@
 ---
 title: Persistence
-description: Complete examples using persistent data storage.
+description: Examples using mc.data and player.data for economy, cooldowns, and bans.
 ---
 
-## 1. Coins Economy
+These examples use `mc.data` and `player.data` to keep state across reloads and server restarts.
+
+## Economy
 
 ```lua
 register {
     "pay <target:player> <amount:int>",
     run = function(ctx)
         local target, amount = ctx.args.target, ctx.args.amount
-        local senderData = ctx.player.data
-        local targetData = target.data
+        if amount <= 0 then
+            ctx.player:sendMessage("Amount must be positive.")
+            return
+        end
 
-        senderData.balance = (senderData.balance or 0) - amount
-        targetData.balance = (targetData.balance or 0) + amount
+        local senderBal = ctx.player.data.balance or 0
+        if senderBal < amount then
+            ctx.player:sendMessage("Insufficient balance.")
+            return
+        end
 
-        ctx.player:sendMessage("You paid " .. amount .. " coins to " .. target.name)
-        target:sendMessage("You received " .. amount .. " coins from " .. ctx.player.name)
+        ctx.player.data.balance = senderBal - amount
+        target.data.balance = (target.data.balance or 0) + amount
+
+        ctx.player:sendMessage("Sent " .. amount .. " coins to " .. target.name)
+        target:sendMessage("Received " .. amount .. " coins from " .. ctx.player.name)
     end,
 }
 
@@ -25,39 +35,36 @@ register {
     "balance [<target:player>]",
     run = function(ctx)
         local target = ctx.args.target or ctx.player
-        local bal = target.data.balance or 0
-        ctx.player:sendMessage(target.name .. " has " .. bal .. " coins")
+        ctx.player:sendMessage(target.name .. " has " .. (target.data.balance or 0) .. " coins.")
     end,
 }
 ```
 
-## 2. Cooldown System
+## Daily cooldown
 
 ```lua
-local cooldowns = {}
-
 register {
     "daily",
     run = function(ctx)
         local p = ctx.player
-        local now = mc.time()  -- Unix seconds (e.g., 1.7e9), not game ticks
+        local now = mc.time()
         local last = p.data.lastDaily or 0
         local cooldown = 86400 -- 24 hours in seconds
 
         if now - last < cooldown then
-            local remaining = cooldown - (now - last)
-            p:sendMessage("Wait " .. math.ceil(remaining) .. " more seconds!")
+            local remaining = math.ceil(cooldown - (now - last))
+            p:sendMessage("Wait " .. remaining .. " more seconds.")
             return
         end
 
         p.data.lastDaily = now
         p.data.balance = (p.data.balance or 0) + 100
-        p:sendMessage("You claimed your daily reward of 100 coins!")
+        p:sendMessage("Claimed 100 daily coins!")
     end,
 }
 ```
 
-## 3. Ban System
+## Ban list
 
 ```lua
 register {
@@ -72,7 +79,7 @@ register {
             name = target.name,
             reason = msg,
             bannedBy = ctx.player.name,
-            time = mc.time()
+            time = mc.time(),
         }
         mc.data.bans = bans
 
@@ -84,7 +91,7 @@ mc.on("player.login", function(e)
     local bans = mc.data.bans or {}
     local ban = bans[e.player.uuid]
     if ban then
-        e:cancel("You are banned: " .. ban.reason) -- the reason is the kick message
+        e:cancel("You are banned: " .. ban.reason)
     end
 end)
 ```

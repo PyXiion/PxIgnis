@@ -1,20 +1,13 @@
 ---
 title: dialog
-description: Server dialogs - text, numbers, options and buttons with checked input and click handlers.
+description: Server dialogs with validated inputs and click handlers.
 ---
 
-The `dialog` library shows the dialog screens of Minecraft and calls your function when a button is clicked.
-It builds the vanilla dialog, routes the clicks, and checks what the client sends back before your handler sees it.
-
-## Loading
+`core:dialog` displays vanilla dialog screens to players, validates client responses, and dispatches button callbacks.
 
 ```lua
 local dialog = require "core:dialog"
-```
 
-## Example
-
-```lua
 register {
     "shop",
     run = function(ctx)
@@ -40,119 +33,81 @@ register {
 }
 ```
 
-## `dialog.show(player, spec)`
+Each player can have one active `core:dialog` screen at a time; showing another replaces the previous one. Dialogs never pause the game.
 
-| Field          | Description                                                                            |
-|----------------|----------------------------------------------------------------------------------------|
-| `title`        | Required                                                                               |
-| `externalTitle`| Name used where the dialog is listed (pause menu button)                               |
-| `canEscape`    | Escape closes the dialog (default `true`)                                              |
-| `columns`      | Button columns                                                                         |
-| `body`         | List of strings and `dialog.item(...)`                                                 |
-| `inputs`       | List of `dialog.text/number/option/bool(...)`                                          |
-| `buttons`      | List of `dialog.button/command/link/copy(...)`; `nil` and `false` entries are skipped  |
-| `onClose`      | `function(player, reason)`, see below                                                  |
+## Reference
 
-A player has one dialog from this library at a time: showing another one replaces it. Dialogs never pause the game.
-With no buttons the dialog has an OK button; with one button and `canEscape = false` it is a vanilla notice, otherwise
-a multi-action dialog.
+### `dialog.show(player, spec)`
 
-### Body
+| Field | Description |
+|---|---|
+| `title` | Required title string or text component |
+| `externalTitle` | Label shown in pause menu listings |
+| `canEscape` | Allow closing with Escape (default `true`) |
+| `columns` | Number of button columns |
+| `body` | List of strings and `dialog.item(...)` |
+| `inputs` | List of `dialog.text/number/option/bool(...)` |
+| `buttons` | List of `dialog.button/command/link/copy(...)`; `nil`/`false` entries are skipped |
+| `onClose` | `function(player, reason)` called if closed without clicking a button |
 
-- a string is a plain text line;
-- `dialog.item(stack, text?, { tooltip, decorations, width, height })` shows an item (an `Item` or an id string).
+### Body items
+
+- Plain `string` entries render as text lines.
+- `dialog.item(stack, text?, opts?)` renders an item (`ItemStack` or ID string) with optional `{ tooltip, decorations, width, height }`.
 
 ### Inputs
 
-Every input has a `key` (a name, unique in the dialog) and a `label`; the values reach the handler under the key.
+| Constructor | Value type | Options |
+|---|---|---|
+| `dialog.text(key, label, opts)` | `string` | `max` (32), `initial`, `lines`, `height`, `width`, `hideLabel` |
+| `dialog.number(key, label, min, max, opts)` | `number` | `step`, `initial`, `format`, `width` |
+| `dialog.option(key, label, choices, opts)` | `string` (ID) | `initial`, `width`, `hideLabel` (`choices` is `{ {id, label}, ... }`) |
+| `dialog.bool(key, label, opts)` | `boolean` | `initial` |
 
-| Constructor                                                       | Value   | Options                                                      |
-|-------------------------------------------------------------------|---------|--------------------------------------------------------------|
-| `dialog.text(key, label, opts)`                                   | string  | `max` (default 32), `initial`, `lines`, `height`, `width`, `hideLabel` |
-| `dialog.number(key, label, min, max, opts)`                       | number  | `step`, `initial`, `format` (a translation key), `width`     |
-| `dialog.option(key, label, { {id, label}, ... }, opts)`           | string (the id) | `initial` (an id), `width`, `hideLabel`              |
-| `dialog.bool(key, label, opts)`                                   | boolean | `initial`                                                    |
+Input values are validated against `spec` before callbacks run. Mismatched payloads are dropped with a warning via [`mc.warn`](/reference/mc-api#mcwarncontext-text) and trigger `onClose(player, "invalid")`.
 
 ### Buttons
 
-| Constructor                                  | Does                                                                                  |
-|----------------------------------------------|---------------------------------------------------------------------------------------|
-| `dialog.button(label, fn, opts)`             | Calls `fn(player, values)` on the server                                              |
-| `dialog.command(label, cmd, opts)`           | Runs `cmd` as the player with their own permissions, no confirmation screen            |
-| `dialog.link(label, url)`                    | Opens a URL on the client                                                             |
-| `dialog.copy(label, text)`                   | Copies text on the client                                                             |
+| Constructor | Behaviour |
+|---|---|
+| `dialog.button(label, fn, opts)` | Calls `fn(player, values)` on the server |
+| `dialog.command(label, cmd, opts)` | Runs `cmd` as the player |
+| `dialog.link(label, url)` | Opens `url` on the client |
+| `dialog.copy(label, text)` | Copies `text` to the client clipboard |
 
-`opts` for `button` and `command`: `tooltip`, `width` and `after`:
+`opts` for `button` and `command` accepts `tooltip`, `width`, and `after`:
 
-- `"wait"` (default) — the dialog closes after the handler, unless the handler shows another dialog;
-- `"close"` — the client closes it at once;
-- `"keep"` — it stays open and can be clicked again.
+- `"wait"` (default): closes after the handler unless it opens another dialog.
+- `"close"`: closes immediately on click.
+- `"keep"`: stays open for further clicks.
 
-Inside a handler show the next dialog with `dialog.show`; a dialog opened with `player:showDialog` there is closed
-again. A dialog that is not `"keep"` takes one click: later clicks on it are ignored. A failing handler is reported
-like an event handler error.
-
-### Icons in buttons
-
-A button `label` (and a `tooltip`, and the dialog `title`) is a string or a text component table, the same shape as
-item names and `tellraw` (`text`, `color`, `extra`, ...; see `TextComponent` in the types). A component can contain a
-sprite, `{ type = "object", atlas = ..., sprite = ... }`, so a button can carry an icon. `dialog.sprite(sprite, atlas?)`
-builds one; `atlas` defaults to `"minecraft:items"` (item icons), blocks use `"minecraft:blocks"`:
-
-```lua
-dialog.button({ text = "", extra = { dialog.sprite("minecraft:item/diamond"), " Buy" } }, function(player) end)
-dialog.command({ text = "", extra = { dialog.sprite("mypack:item/ruby"), " Ruby" } }, "give @s minecraft:emerald")
-```
-
-A sprite must exist in the atlas (a resource pack texture under `textures/item` is `mypack:item/ruby` in
-`minecraft:items`); a missing one shows the "missing texture" square. A malformed component is an error from
-`dialog.show`.
-
-### Checked input
-
-Before a handler runs the values are checked against the spec: text length, number range and step, option ids, and the
-set of keys. A click that does not match is dropped, a warning goes to the log and to operators
-(see [`mc.warn`](/reference/mc-api#mcwarncontext-text)), and the dialog ends with reason `"invalid"`. Clicks with a
-stale or foreign token are dropped silently.
+Button labels, tooltips, and `title` accept text component tables as well as strings. Use `dialog.sprite(sprite, atlas?)` (`atlas` defaults to `"minecraft:items"`) to embed item or block icons in labels.
 
 ### `onClose(player, reason)`
 
-Runs once when the dialog ends without a button handling it:
+| Reason | Cause |
+|---|---|
+| `"escape"` | Player pressed Escape or OK on an empty dialog |
+| `"replaced"` | Replaced by another `dialog.show` |
+| `"leave"` | Player disconnected |
+| `"reload"` | Scripts were reloaded |
+| `"closed"` | `dialog.close(player)` called |
+| `"invalid"` | Client sent invalid input data |
 
-| reason       | when                                            |
-|--------------|-------------------------------------------------|
-| `"escape"`   | the player pressed Escape (or OK on an empty dialog) |
-| `"replaced"` | another `dialog.show` for this player           |
-| `"leave"`    | the player disconnected                         |
-| `"reload"`   | scripts were reloaded                           |
-| `"closed"`   | `dialog.close(player)`                          |
-| `"invalid"`  | the client sent values that did not match       |
+### `dialog.close(player)`
 
-## `dialog.close(player)`
-
-Closes the player's dialog from this library.
+Closes the active `core:dialog` for `player`.
 
 ## Pause menu button
 
-With `menu.enabled` set to `true` in `config/pxignis.json`, the server adds a dialog `pxignis:menu` to the pause screen
-and to the quick actions menu (vanilla tags `pause_screen_additions` and `quick_actions`; other entries stay).
-
-```json
-{ "menu": { "enabled": false, "title": "Server menu", "button": "Open" } }
-```
-
-`title` is the pause-menu button text and the dialog title, `button` the label of its button. The file is created with
-these defaults on first start and read when the server starts (change it, then restart). Clicking the button sends the custom click `pxignis:menu`:
+Set `menu.enabled` to `true` in `config/pxignis.json` and restart the server to add a `pxignis:menu` button to the pause screen and quick actions menu:
 
 ```lua
 mc.on("player.custom_click", function(e)
-    if e.id == "pxignis:menu" then openMainMenu(e.player) end
+    if e.id == "pxignis:menu" then
+        openMainMenu(e.player)
+    end
 end)
 ```
 
-## Notes
-
-- Dialogs shown before joining (configuration phase) are not supported.
-- Input labels and text in the body are plain strings; button labels, tooltips and the title can be components.
-- For anything the library does not cover use the raw [`player:showDialog(spec)`](/reference/player-api#playershowdialogspec)
-  with the vanilla dialog JSON.
+For raw vanilla dialog JSON, use [`player:showDialog(spec)`](/reference/player-api#playershowdialogspec).

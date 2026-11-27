@@ -3,53 +3,26 @@ title: 2. Events and storage
 description: React to server events and persist data across reloads with mc.on, mc.emit, mc.data, and player.data.
 ---
 
-In [part 1](/guide/01-your-first-command) you built commands. Now let's make your script react to the world and remember things between reloads.
+This guide covers listening to Minecraft events, cancelling actions, emitting custom events, and persisting data with `mc.data` and `player.data`.
 
-In this guide you will learn how to:
+## Listening to events
 
-- Listen to server events with `mc.on`.
-- Cancel events with `e:cancel()` and order handlers with priorities.
-- Fire your own events with `mc.emit`.
-- Save data globally with `mc.data` and per-player with `player.data`.
-
-## 1. Reacting to events with `mc.on`
-
-Minecraft fires events constantly — when a player joins, breaks a block, chats, dies, and so on. `mc.on` lets you run code whenever one of those events happens.
-
-Syntax:
-
-```lua
-mc.on(eventName, handler)
-```
-
-- `eventName` is a string like `"player.join"`.
-- `handler` is a function that receives one argument: the event table `e`, with the event's fields.
-- `mc.on` returns a numeric ID. Save it if you want to stop listening later with `mc.off(id)`.
-
-Example:
-
-```lua
-mc.on("player.join", function(e)
-    mc.broadcast("Welcome, " .. e.player.name .. "!")
-end)
-```
-
-`e.player` is the player who joined. Each event has its own fields, see the [Events reference](/reference/events).
-
-To unsubscribe later:
+`mc.on(eventName, handler)` runs `handler` whenever `eventName` fires and returns a numeric listener ID:
 
 ```lua
 local joinId = mc.on("player.join", function(e)
-    mc.broadcast("Welcome!")
+    mc.broadcast("Welcome, " .. e.player.name .. "!")
 end)
 
--- later...
+-- Stop listening later:
 mc.off(joinId)
 ```
 
-## 2. Cancelling events
+Each event passes a table `e` with fields specific to that event. See [Events](/reference/events) for the full list.
 
-Some events are cancellable. Call `e:cancel()` and Minecraft stops the action.
+## Cancelling events and priorities
+
+Call `e:cancel()` on cancellable events such as `block.break`, `block.place`, `player.chat`, or `entity.hurt` to stop the action:
 
 ```lua
 mc.on("block.break", function(e)
@@ -60,87 +33,72 @@ mc.on("block.break", function(e)
 end)
 ```
 
-In this example, `hasPermission("build")` checks whether the player has the `build` permission. You can use any permission node you have configured on your server.
-
-Cancellable events include `block.break`, `block.place`, `player.chat`, `entity.hurt`, and several others. See the [Events reference](/reference/events) for the full list.
-
-Once an event is cancelled, the handlers after it are skipped. Handlers run by **priority** (higher first), so put checks
-that may cancel before the rest:
+Handlers run in priority order (highest first). Once an event is cancelled, later handlers are skipped unless they pass `{ receiveCancelled = true }`:
 
 ```lua
 mc.on("block.break", function(e)
-    if isProtected(e.pos) then e:cancel() end
+    if isProtected(e.pos) then
+        e:cancel()
+    end
 end, { priority = "high" })
 
 mc.on("block.break", function(e)
-    -- not called for protected blocks
     e.player.data.mined = (e.player.data.mined or 0) + 1
 end)
 ```
 
-A handler that wants to see cancelled events too passes `{ receiveCancelled = true }`. If a handler of a cancellable
-event fails with an error, the event is cancelled, so a bug in a protection script does not open the door.
+If a handler of a cancellable event throws an error, the event is cancelled automatically so protection scripts fail closed.
 
-## 3. Custom events with `mc.emit`
+## Custom events
 
-You can fire your own events from Lua. This is useful when you want separate scripts to react to the same thing.
+Use a `namespace:name` string with `mc.emit` to communicate between scripts:
 
 ```lua
 -- rewards.lua
-mc.on("my_mod:boss_killed", function(player, bossName)
-    player:sendMessage("You defeated " .. bossName .. "!")
-    player.data.bossKills = (player.data.bossKills or 0) + 1
+mc.on("arena:boss_killed", function(e)
+    e.player:sendMessage("You defeated " .. e.boss .. "!")
+    e.player.data.bossKills = (e.player.data.bossKills or 0) + 1
 end)
 ```
-
-Then elsewhere:
 
 ```lua
 -- bossfight.lua
-mc.emit("my_mod:boss_killed", somePlayer, "Ender Dragon")
+mc.emit("arena:boss_killed", { player = somePlayer, boss = "Ender Dragon" })
 ```
 
-## 4. Global persistent data with `mc.data`
+## Global storage with `mc.data`
 
-`mc.data` is a special table that is saved to `config/ignis/storage/global.json`. Anything you put in it survives `/ignis reload` and server restarts.
+`mc.data` is backed by `config/ignis/storage/global.json`. Values written to it survive `/ignis reload` and server restarts:
 
 ```lua
-mc.data.joins = (mc.data.joins or 0) + 1
-
 mc.on("player.join", function(e)
-    mc.broadcast("Visitor #" .. mc.data.joins .. "!")
+    mc.data.joins = (mc.data.joins or 0) + 1
+    mc.broadcast("Total joins: " .. mc.data.joins)
 end)
 ```
 
-**Allowed values:** numbers, strings, booleans, tables, and `nil` (to delete a key).
+## Per-player storage with `player.data`
 
-**Not allowed:** functions, userdata, threads, `NaN`, tables that reference themselves (cyclic tables) and keys that are not strings or integers. They are not rejected on assignment; saving fails with a path such as `data.shop.items[3]: function`.
-
-## 5. Per-player data with `player.data`
-
-Every player wrapper has its own persistent table at `player.data`. It works exactly like `mc.data`, but each player gets a separate file on disk.
+Each player has a persistent `player.data` table saved to its own JSON file on disconnect and on `/ignis reload`:
 
 ```lua
 mc.on("player.join", function(e)
     local visits = (e.player.data.visits or 0) + 1
     e.player.data.visits = visits
-    e.player:sendMessage("This is visit #" .. visits)
+    e.player:sendMessage("Visit #" .. visits)
 end)
 ```
 
-Per-player data is saved when the player disconnects and when `/ignis reload` runs. It is removed from memory on disconnect, but stays on disk so it is available next time the player joins.
+Storage accepts numbers, strings, booleans, nested tables, and `nil` (to delete a key). Functions, userdata, threads, `NaN`, cyclic tables, and non-string/non-integer keys fail on save. See [Storage](/reference/storage) for details.
 
-## 6. Putting it together: a tiny coin system
-
-This example combines commands, events, and per-player storage.
+## Putting it together: coins
 
 ```lua
 local function giveCoins(player, amount)
     player.data.coins = (player.data.coins or 0) + amount
-    player:sendMessage("You have " .. player.data.coins .. " coins")
+    player:sendMessage("You have " .. player.data.coins .. " coins.")
 end
 
--- /coins gives 10 coins
 register {
     "coins",
     run = function(ctx)
@@ -148,74 +106,37 @@ register {
     end,
 }
 
--- Killing another player gives 50 coins
 mc.on("player.kill", function(e)
     giveCoins(e.player, 50)
 end)
 
--- Dying makes you lose 10% of your coins
 mc.on("entity.death", function(e)
-    local player = e.player
-    if not player then return end -- a mob died
-    local coins = player.data.coins or 0
+    if not e.player then return end
+    local coins = e.player.data.coins or 0
     local lost = math.floor(coins * 0.1)
-    player.data.coins = coins - lost
-    player:sendMessage("You lost " .. lost .. " coins")
+    e.player.data.coins = coins - lost
+    e.player:sendMessage("You lost " .. lost .. " coins.")
 end)
 ```
 
-How it works:
+## Async in event handlers
 
-1. `giveCoins` reads the player's saved coin count, adds the amount, and saves it back.
-2. The `coins` command calls it for the player who ran the command.
-3. The `player.kill` event gives a reward.
-4. The `entity.death` event takes a penalty when the one who died is a player.
-
-Because `player.data` persists, your coin total survives disconnects and reloads.
-
-## 7. Notes and limitations
-
-- Storage saves automatically. You do not need to call a save method.
-- Deep nested tables work directly: `mc.data.guilds.mine.members.leader = player.name`.
-- Event handlers run as coroutines, so they can wait on the `async` module directly:
+Event handlers run as coroutines, so they can call `async.sleep()` directly:
 
 ```lua
 local async = require "async"
 
 mc.on("player.join", function(e)
-    async.sleep(100) -- 5 seconds
-    e.player:sendMessage("Delayed hello!")
+    async.sleep(100)
+    e.player:sendMessage("Welcome to the server!")
 end)
 ```
 
-- Handlers run on the server thread. A handler that runs too long (5 seconds by default, e.g. an endless loop) is
-  stopped with an error so it cannot freeze the server.
+Handlers run on the server thread with an execution timeout (5 seconds by default) to prevent infinite loops from freezing the server.
 
 ## Next steps
 
-Keep going with the topics that match what you want to build:
-
-**Build a whole game**
-
-- [Tutorial: an arena minigame](/tutorial) — commands, regions, rounds, kits, statistics and more, in one
-  script that grows chapter by chapter
-
-**More about events and data**
-
-- [Events reference](/reference/events) — complete event list and handler signatures
-- [Storage reference](/reference/storage) — allowed types and save behavior
-- [Examples: persistence](/examples/persistence) — advanced data patterns
-- [Examples: events](/examples/events) — larger event-driven scripts
-
-**Built-in helpers**
-
-- [Libraries](/docs/libraries/overview) — formatting, simple registrations, chest GUIs
-- [Async API](/reference/async-api) — delays and HTTP requests
-
-**Game systems**
-
-- [Region API](/reference/region-api) — protect areas and react to movement
-- [Sidebar API](/reference/sidebar-api) — show persistent on-screen info
-- [Hologram API](/reference/hologram-api) — floating text displays
-- [Inventory API](/reference/inventory-api) — custom menus and storage UIs
-- [Mob AI](/reference/mob-ai) — script custom mob behavior
+- [Events reference](/reference/events)
+- [Storage reference](/reference/storage)
+- [Libraries](/libraries/overview)
+- [Region API](/reference/region-api)

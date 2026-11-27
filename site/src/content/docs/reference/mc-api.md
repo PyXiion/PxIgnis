@@ -77,10 +77,10 @@ mc.dump(mc.players, 2)
 ```
 
 ### `mc.getMetatable(name)`
-Returns a shared metatable by name. See [MetaTableRegistry](/api/#metatableregistry).
+Returns a shared metatable by name (`"vec"`, `"entity"`, `"player"`, `"world"`, `"bossbar"`, etc.).
 
 ```lua
-local meta = mc.getMetatable("vec")  -- "vec", "entity", "player", "world", "bossbar", ...
+local meta = mc.getMetatable("vec")
 ```
 
 ### `mc.decodeDialog(spec)`
@@ -229,6 +229,7 @@ All live [virtual displays](/reference/display-api) across all worlds.
 ### `mc.getBossBar(uuid)`
 
 Returns the boss bar with the given UUID, or `nil`.
+
 ## Events
 
 ### `mc.on(event, handler, opts?)`

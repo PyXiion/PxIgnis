@@ -1,43 +1,32 @@
 # PxIgnis
 
-![version](https://img.shields.io/badge/version-0.20.0-purple)
-![version](https://img.shields.io/badge/MC-1.21.11-green)
-![version](https://img.shields.io/badge/MC-26.3-green)
+![Version](https://img.shields.io/badge/version-0.20.0-purple)
+![Minecraft 1.21.11](https://img.shields.io/badge/MC-1.21.11-green)
+![Minecraft 26.3](https://img.shields.io/badge/MC-26.3-green)
 
-Lua scripting for Minecraft Fabric servers.
+PxIgnis is a server-side Lua scripting mod for Fabric. Write custom commands, event handlers, minigames, and in-world UIs as plain `.lua` files in `config/ignis/`, then apply changes live with `/ignis reload` without restarting the server.
 
-> This project is developed with the assistance of AI. Humans were harmed
-> (and included) during development too.
+> This project is developed with the assistance of AI. Humans were harmed (and included) during development too.
 
-[Full Docs](https://ignis.pyxiion.ru) · [Полная документация](https://ignis.pyxiion.ru/?lang=ru) · [Quick start](https://ignis.pyxiion.ru/guide/getting-started) · [Changelog](site/src/content/docs/changelog.md)
+[Modrinth](https://modrinth.com/mod/SYYlZZEi) · [Documentation](https://ignis.pyxiion.ru) · [Документация (RU)](https://ignis.pyxiion.ru/?lang=ru) · [Quick Start](https://ignis.pyxiion.ru/guide/getting-started) · [Changelog](site/src/content/docs/changelog.md)
+
+---
+
+## Highlights
+
+- **Events and commands.** Hook into player, block, entity, and server events. Register Brigadier commands with typed arguments, tab completion, and permissions.
+- **Coroutines and async tasks.** Wait across ticks with `async.sleep()`, run HTTP requests with `async.fetch()`, and offload heavy work with `async.parallel()` without blocking the main thread.
+- **Packet-based displays and 3D UI.** Spawn spinning item and text holograms with `core:display`, or build clickable in-world panels with `core:ui3d` and reactive `core:ref` state.
+- **Persistent storage and packages.** Store per-player or global JSON state in `player.data` and `mc.data`. Organize larger projects into `ignis.json` packages with dependency ordering.
+- **Editor autocomplete.** Point LuaLS at `lua-types/` for full IntelliSense across the `mc.*` API and built-in modules.
 
 ---
 
 ## Examples
 
-Every script is a plain `.lua` file in `config/ignis/`; `/ignis reload` applies it without a restart.
-
-### Thunder staff
-
-Right-click a blaze rod: lightning strikes where you look.
-
-![Thunder staff](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/thunder-staff.gif)
-
-```lua
-mc.on("player.use_item", function(e)
-    if e.itemId ~= "minecraft:blaze_rod" then return end
-
-    local hit = e.player:raycast(60)
-    if hit and hit.type == "block" then
-        e.player.world:strike(hit.hit)
-        e.player:setCooldown("minecraft:blaze_rod", 20)
-    end
-end)
-```
-
 ### Blink
 
-Teleport to the block you look at, with a particle burst on both ends.
+Teleport to the block you look at when using an ender eye, with particles and sound on both ends.
 
 ![Blink](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/blink.gif)
 
@@ -59,9 +48,9 @@ mc.on("player.use_item", function(e)
 end)
 ```
 
-### Floating loot with a hologram
+### Floating loot
 
-`/cache` drops a spinning, bobbing diamond with a label where you look. Display entities are packet-only: no entity lag, and they vanish on their own.
+Spawn a spinning, bobbing diamond with a hologram label where you look. Display entities are packet-only, so they create no server entity overhead and clean themselves up when their lifetime expires.
 
 ![Spinning diamond](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/spinning-diamond.gif)
 
@@ -75,6 +64,7 @@ register {
         local p = ctx.player
         local hit = p:raycast(6)
         local spot = (hit and hit.hit or p.pos) + vec(0, 1.5, 0)
+
         local gem = display.item(p.world, spot, "minecraft:diamond", { scale = 1.5, mode = "fixed" })
             :spin({ 0, 1, 0 }, 80)
             :life(400)
@@ -94,7 +84,7 @@ register {
 
 ### In-world UI panel
 
-`/panel` puts a clickable panel in front of you: hover highlights, buttons play sounds, the bar and counter follow reactive refs.
+Build interactive 3D panels in the world. Buttons highlight on hover and play click sounds, while text, progress bars, and toggles react to `core:ref` updates automatically.
 
 ![ui3d panel](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/ui3d-panel.gif)
 
@@ -106,20 +96,13 @@ register {
     "panel",
     run = function(ctx)
         local p = ctx.player
-        local d = p.dir
-        local len = math.sqrt(d.x * d.x + d.z * d.z)
-        local fx, fz = d.x / len, d.z / len
-        local facing
-        if math.abs(fx) > math.abs(fz) then facing = fx > 0 and "west" or "east"
-        else facing = fz > 0 and "north" or "south" end
-
         local score = ref.new(0)
         local hp = ref.new(1.0)
         local toggle = ref.new(false)
 
         ui.panel {
-            at = vec(p.pos.x + fx * 3, p.eyePos.y, p.pos.z + fz * 3),
-            facing = facing, width = 3, height = 1.6, world = p.world,
+            at = p.eyePos + p.dir * 3,
+            facing = "north", width = 3, height = 1.6, world = p.world,
         } {
             ui.col { gap = 0.06, pad = 0.12,
                 ui.text { "Arena", size = 0.25 },
@@ -133,11 +116,9 @@ register {
                 },
                 ui.row {
                     ui.text { "Show diamond? ", align = "left", grow = true },
-                    ui.toggle { value = toggle }
+                    ui.toggle { value = toggle },
                 },
-                ui.each({1, 2, 3}, function(i) return i end, function(i)
-                    return ui.show(toggle, ui.text { "HELLO #" .. i .. "!!!", ui.item "minecraft:diamond" } )
-                end),
+                ui.show(toggle, ui.text { "Bonus: ", ui.item "minecraft:diamond" }),
             },
         }
     end,
@@ -146,7 +127,7 @@ register {
 
 ### Live scoreboard
 
-A per-player sidebar that updates every second; the loop is a coroutine, so waiting is just `async.sleep`.
+Update a per-player sidebar every second using an async loop and persistent `player.data`.
 
 ![Sidebar](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/sidebar.gif)
 
@@ -170,66 +151,41 @@ async.task(function()
 end)
 ```
 
-### Lucky ore
+---
 
-Break a diamond ore: fireworks of totem particles and a title.
+## Installation
 
-![Lucky ore](https://raw.githubusercontent.com/PyXiion/PxIgnis/master/docs/media/lucky-ore.gif)
+PxIgnis is server-side only; clients do not need to install it.
 
-```lua
-local totem = particle("totem_of_undying")
+| Target | Java | Fabric Loader | Fabric API | Fabric Language Kotlin |
+|--------|------|---------------|------------|------------------------|
+| **1.21.11** | 21 | ≥0.19.2 | ≥0.141.4 | ≥1.13.11+kotlin.2.3.21 |
+| **26.3** | 25 | ≥0.20.1 | ≥0.166.0 | ≥1.13.11+kotlin.2.3.21 |
 
-mc.on("block.break", function(e)
-    if e.block == "minecraft:diamond_ore" then
-        e.player:sendTitle({ title = "§bLucky!" })
-        e.player.world:emit(totem, e.pos, { count = 80, spread = 0.6, speed = 0.4 })
-    end
-end)
-```
+1. Download the jar for your Minecraft version from [Modrinth](https://modrinth.com/mod/SYYlZZEi) or [GitHub Releases](https://github.com/PyXiion/PxIgnis/releases) and place it in `mods/`.
+2. Start the server once to generate `config/ignis/demo.lua`.
+3. Add or edit `.lua` files in `config/ignis/`, then run `/ignis reload` (requires OP level 4 or `px.ignis`).
 
-### Commands and persistent data
+### Optional plugins
 
-Typed arguments, tab completion and permissions come from the signature; `player.data` is saved to disk.
-
-```lua
-register {
-    "pay <amount:int> <target:player>",
-    permission = "px.ignis.pay",
-    run = function(ctx)
-        local amount, target = ctx.args.amount, ctx.args.target
-        ctx.player.data.balance = (ctx.player.data.balance or 0) - amount
-        target.data.balance     = (target.data.balance or 0) + amount
-        target:sendMessage("Received " .. amount .. " from " .. ctx.player.name)
-    end,
-}
-```
+- **[`ignis-voice`](plugins/voice)** — Play `.ogg` and `.wav` audio to players through Simple Voice Chat without a resource pack. See the [voice docs](https://ignis.pyxiion.ru/reference/voice/).
+- **[`ignis-mapcanvas`](plugins/mapcanvas)** — Render custom images and canvases onto Minecraft maps.
 
 ---
 
-## What's inside
+## Building from source
 
-| Area          | What you get                                                                                                               |
-|---------------|----------------------------------------------------------------------------------------------------------------------------|
-| **Commands**  | Brigadier with tab completion, permissions, and types (`text`, `word`, `player`, `int`, `bool`, `block_pos`, `choice=...`) |
-| **Events**    | Players, entities, blocks, items, server lifecycle                                                                         |
-| **Reload**    | `/ignis reload` re-executes all scripts; persistent state via `mc.data` / `player.data`                                    |
-| **MC API**    | Particles, sounds, blocks, entities, NBT, structures, weather, world border, explosions                                    |
-| **UI**        | Per-player sidebar, chest GUI lib, boss bars, holograms, titles                                                            |
-| **Async**     | `require "async"`: `async.fetch()` for HTTP, `async.sleep()` for delays, tasks, `async.parallel` for heavy calculations |
-| **Storage**   | Per-player and global JSON-backed key-value tables                                                                         |
-| **Packages**  | Folders with an `ignis.json` manifest: dependencies, load order, `require("pkg:id")`; Kotlin plugins add `ext:` modules   |
-| **Voice**     | `ignis-voice` plugin: play `.ogg`/`.wav` to players through Simple Voice Chat, no resource pack                            |
-| **Dev tools** | LuaLS types for IntelliSense, `mc.dump()`, metatable extension hooks                                                       |
+Run Gradle on JDK 25:
 
-## Install
+```sh
+./gradlew build                        # Minecraft 1.21.11 (default)
+./gradlew build -PtargetVersion=26.3   # Minecraft 26.3
+./gradlew test                         # Unit tests
+```
 
-Minecraft 1.21.x · Fabric Loader ≥0.19.2 · Fabric API ≥0.141.4 · Fabric Language Kotlin ≥1.10.8
+Built jars are written to `build/libs/`.
 
-1. Drop the mod into `mods/`.
-2. Start the server — `config/ignis/demo.lua` is created.
-3. Edit scripts, run `/ignis reload` (OP-4 or `px.ignis`).
-
-Optional: put `ignis-voice` (a separate jar) next to it for [custom audio](https://ignis.pyxiion.ru/reference/voice/); players need Simple Voice Chat.
+---
 
 ## License
 

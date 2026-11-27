@@ -4,7 +4,7 @@ description: Lua wrapper for open container sessions — click callbacks, auto-l
 ---
 
 A `Container` represents an open screen handler session. Returned by
-[`inv:open(player, title?)`](/docs/inventory-api/#invopenplayer-title).
+[`inv:open(player, title?)`](/reference/inventory-api/#invopenplayer-title).
 
 Metatable name: `"container"`
 

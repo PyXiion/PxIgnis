@@ -1,63 +1,41 @@
 ---
 title: Storage
-description: Persistent JSON data with mc.data, ctx.player.data.
+description: Persistent JSON key-value storage via mc.data and player.data.
 ---
 
-PxIgnis provides persistent JSON key-value storage for global and per-player data. Data is saved automatically on server stop, player disconnect, and `/ignis reload`.
-
-## Storage Locations
-
-Right now it uses JSON as the storage backend. In the future it may support real databases (SQLite/Posgtres/MySQL)
-without the API changes. And maybe we'll have an `sqlite` lib.
+PxIgnis provides persistent JSON key-value storage for global and per-player data.
 
 | Scope | File |
-|-------|------|
-| Global | `config/ignis/storage/global.json` |
-| Per-player | `config/ignis/storage/players/<uuid>.json` |
-
-## API
+|---|---|
+| Global (`mc.data`) | `config/ignis/storage/global.json` |
+| Per-player (`player.data`) | `config/ignis/storage/players/<uuid>.json` |
 
 ```lua
--- Global data (available everywhere)
-mc.data.key = "value"
-local v = mc.data.key
-
--- Per-player data (in command/event handlers)
-ctx.player.data.coins = 100
-local coins = ctx.player.data.coins
+mc.data.welcomeMessage = "Welcome!"
+ctx.player.data.coins = (ctx.player.data.coins or 0) + 100
 ```
 
-Supports numbers, strings, booleans, tables, and `nil` (deletes the key). The data tables are ordinary Lua
-tables: nested writes (`data.stats.kills = 5`) just work.
+Data tables behave like ordinary Lua tables and support nested writes (`data.stats.kills = 5`). Assign `nil` to delete a key.
 
-`ctx.player:saveData()` writes that player's table to disk now, if it changed since the last write. Other tables are not touched.
+## Saving
 
-## Data Validation
+Data is written to disk automatically on:
 
-Values are checked when the data is **saved**, not when you assign them. A bad value makes that table's save fail
-with the path to it (`data.shop.items[3]: function`); the error is logged and the other tables are still saved.
-Not allowed: functions, userdata, coroutines, cyclic references, `NaN`/`Infinity`, and keys that are neither
-strings nor integers.
+- Server stop
+- Player disconnect (per-player data only)
+- `/ignis reload`
+- Every 5 minutes (only modified tables)
+- `player:saveData()` (writes that player's table immediately if modified)
 
-## JSON Mapping
+Per-player data is unloaded from memory on disconnect while remaining on disk.
 
-- A table whose keys are exactly `1..n` is written as a JSON list; any other table (including `{}`) is an object.
-- An integer key of an object is written as a string (`{[1001] = 1}` → `{"1001": 1}`) and read back as an integer.
-  A *string* key that looks like an integer (`"1001"`) therefore does not survive a reload: it comes back as the
-  number `1001`.
-- A string is always a string: `"0042"` stays `"0042"`.
-- Whole numbers are stored as integers (up to 64 bits), everything else as doubles.
+## Validation and JSON mapping
 
-## Persistence
+Values are validated when saved, not when assigned. Invalid values cause that table's save to fail with the offending path (for example `data.shop.items[3]: function`) while other tables still save.
 
-Data is written to disk on:
-- **Server stop**
-- **Player disconnect** (per-player data only)
-- **`/ignis reload`**
-- **Every 5 minutes** (only tables that changed are rewritten)
-- **`ctx.player:saveData()`**, when a script calls it (only that player's data, and only if it changed)
+- **Disallowed**: functions, userdata, coroutines, cyclic references, `NaN`/`Infinity`, and keys that are neither strings nor integers.
+- **Lists vs objects**: tables with contiguous keys `1..n` serialize as JSON arrays; all other tables (including `{}`) serialize as JSON objects.
+- **Integer keys**: object keys that are integers serialize as strings (`{[1001] = 1}` becomes `{"1001": 1}`) and parse back as integers, so string keys containing only digits (`"1001"`) become numbers after reload.
+- **Numbers**: whole numbers within 64-bit integer range serialize as integers; all other numbers serialize as doubles.
 
-Per-player data is removed from memory on disconnect (but remains on disk).
-
-A file that cannot be parsed is renamed to `<name>.corrupt-<timestamp>` and the data starts empty; the original
-is never overwritten.
+If a JSON file cannot be parsed on load, PxIgnis renames it to `<name>.corrupt-<timestamp>` and starts with an empty table.

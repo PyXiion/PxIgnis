@@ -1,11 +1,11 @@
 ---
 title: 1. Your first command
-description: Build your first PxIgnis command step by step — arguments, permissions, timers, async delays, and HTTP requests.
+description: Register commands with arguments, permissions, timers, and async operations.
 ---
 
-Create `config/ignis/mycommands.lua` and run `/ignis reload` after each change to see your commands in-game.
+This guide walks through registering commands, parsing arguments, scheduling delays, and making HTTP requests. Put these snippets in `config/ignis/mycommands.lua` and run `/ignis reload` after each edit.
 
-## 1. Simplest command
+## A minimal command
 
 ```lua
 register {
@@ -16,11 +16,11 @@ register {
 }
 ```
 
-The handler receives a `ctx` table with `ctx.player`. Call methods on it to interact with the player.
+The `run` callback receives a `ctx` table with `ctx.player` (when run by a player) and `ctx.args`.
 
-## 2. Arguments
+## Arguments
 
-Add a `<target:player>` argument. The value arrives in `ctx.args`:
+Required arguments use `<name:type>` and arrive in `ctx.args`:
 
 ```lua
 register {
@@ -33,43 +33,56 @@ register {
 }
 ```
 
-Missing optional args are `nil` in `ctx.args`:
+Optional arguments use `[<name:type>]` and are `nil` when omitted:
 
 ```lua
 register {
     "heal [<target:player>]",
     run = function(ctx)
-        local t = ctx.args.target or ctx.player
-        t:heal(20)
+        local target = ctx.args.target or ctx.player
+        target:heal(20)
     end,
 }
 ```
 
-See [Registering Commands](/reference/commands-api) for all argument types.
-
-## 3. Choice arguments
-
-A choice argument limits input to predefined options and provides tab completions:
+Use `choice` to restrict input to fixed values with tab completion:
 
 ```lua
 register {
     "gamemode <mode:choice=survival,creative,adventure,spectator> [<target:player>]",
     run = function(ctx)
-        local t = ctx.args.target or ctx.player
-        t:sendMessage("Set " .. t.name .. " to " .. ctx.args.mode)
+        local target = ctx.args.target or ctx.player
+        target.gamemode = ctx.args.mode
+        target:sendMessage("Set gamemode to " .. ctx.args.mode)
     end,
 }
 ```
 
-## 4. Timers with mc.schedule
+See [Commands API](/reference/commands-api) for all argument types.
 
-Schedule a one-shot action with a delay in ticks (20 ticks = 1 second):
+## Permissions
+
+Set `permission` to restrict who can run a command:
 
 ```lua
 register {
-    "callback",
+    "kick <target:player> [<reason:text>]",
+    permission = "admin.kick",
     run = function(ctx)
-        ctx.player:sendMessage("You'll be healed in 5 seconds...")
+        ctx.args.target:kick(ctx.args.reason or "Kicked by an operator")
+    end,
+}
+```
+
+## Timers
+
+Use `mc.schedule(delay, callback)` for a one-shot timer in ticks (20 ticks = 1 second):
+
+```lua
+register {
+    "delayedheal",
+    run = function(ctx)
+        ctx.player:sendMessage("Healing in 5 seconds...")
         mc.schedule(100, function()
             ctx.player:heal(20)
             ctx.player:sendMessage("Healed!")
@@ -78,14 +91,14 @@ register {
 }
 ```
 
-Repeating timers with `mc.scheduleRepeating(delay, interval, callback)`:
+Use `mc.scheduleRepeating(delay, interval, callback)` for repeating timers and `mc.cancelTask(id)` to stop them:
 
 ```lua
 register {
     "countdown <seconds:int>",
     run = function(ctx)
         local remaining = ctx.args.seconds
-        local id -- declare first so the callback can see it
+        local id
         id = mc.scheduleRepeating(0, 20, function()
             remaining = remaining - 1
             if remaining <= 0 then
@@ -99,20 +112,15 @@ register {
 }
 ```
 
-See the [mc.\* API](/reference/mc-api) for scheduler options.
+## Coroutine delays
 
-## 5. Coroutine delays with async.sleep
-
-Async helpers live in the `async` module. Command handlers, event handlers and `mc.schedule` callbacks run as
-coroutines, so they can call `async.sleep` directly.
-
-`async.sleep(ticks)` pauses execution for the given number of ticks. See [Async API](/reference/async-api) for details:
+Command handlers, event handlers, and `mc.schedule` callbacks run as coroutines. You can pause them directly with `async.sleep(ticks)`:
 
 ```lua
 local async = require "async"
 
 register {
-    "delayedheal",
+    "countdownheal",
     run = function(ctx)
         ctx.player:sendMessage("Healing in 3...")
         async.sleep(20)
@@ -126,67 +134,49 @@ register {
 }
 ```
 
-## 6. Async HTTP with async.fetch
+## Async HTTP
 
-`async.fetch(url)` sends an HTTP GET request and waits for the response. See [Async API](/reference/async-api) for POST config and response fields:
+`async.fetch(url)` sends an HTTP request without blocking the server tick:
 
 ```lua
 local async = require "async"
 
 register {
-    "playerinfo",
+    "github <user:word>",
     run = function(ctx)
-        local res = async.fetch("https://api.github.com/users/" .. ctx.player.name)
+        local res = async.fetch("https://api.github.com/users/" .. ctx.args.user)
         if res.ok then
-            local data = res.json
-            ctx.player:sendMessage("GitHub account: " .. (data.login or "not found"))
+            ctx.player:sendMessage("GitHub ID: " .. tostring(res.json.id))
         else
-            ctx.player:sendMessage("API error: " .. (res.error or res.status))
+            ctx.player:sendMessage("Request failed: " .. tostring(res.error or res.status))
         end
     end,
 }
 ```
 
-## 7. Permissions
+See [Async API](/reference/async-api) for POST options, tasks, and parallel workers.
 
-Set `permission` to a permission node. Players without it can't use the command:
+## Sounds and particles
 
-```lua
-register {
-    "kick <target:player> [<reason:text>]",
-    permission = "admin.kick",
-    run = function(ctx)
-        ctx.args.target:kick(ctx.args.reason or "Kicked by an operator")
-    end,
-}
-```
-
-## 8. Effects for flair
-
-See [World API](/reference/world-api) and [Vector API](/reference/vector-api) for particle, sound, and vec options:
+Create particle descriptors once at file top-level, then emit them in a world:
 
 ```lua
-local heart = particle("heart") -- build a particle once, emit it as often as you like
+local burst = particle("cloud")
 
 register {
-    "fart",
+    "poof",
     run = function(ctx)
         local p = ctx.player
-        local pos = p.pos
-        p.world:playSound("minecraft:entity.player.burp", pos, 1.0, 1.0)
-        p.world:emit(heart, vec(pos.x, pos.y + 1, pos.z), {
-            count = 5,
-            spread = 0.5
-        })
-        p:sendMessage("You farted!")
+        p.world:playSound("minecraft:entity.ender_dragon.flap", p.pos, 1.0, 1.2)
+        p.world:emit(burst, p.pos + vec(0, 1, 0), { count = 20, spread = 0.4 })
     end,
 }
 ```
+
+See [World API](/reference/world-api) and [Vector API](/reference/vector-api) for more world effects.
 
 ## Next steps
 
-- [Events and storage](/guide/02-events-and-storage) — part 2 of this guide: reacting to events and saving data
-- [Events](/reference/events) — react to player joins, block breaks, chat, and more
-- [Async API](/reference/async-api) — detailed `async.fetch` and `async.sleep` reference
-- [Storage](/reference/storage) — persist data across reloads with `mc.data` and `player.data`
-- [Libraries](/docs/libraries/overview) — formatting templates, simple registrations, chest GUIs
+- [2. Events and storage](/guide/02-events-and-storage)
+- [Libraries](/libraries/overview)
+- [Examples](/examples/basic-commands)
