@@ -1,0 +1,1502 @@
+---
+import { LESSONS } from "../lib/lessons";
+
+const initial = LESSONS[0];
+const initialDemoTitle =
+  initial.demo.kind === "command"
+    ? `Runs ${initial.demo.input}`
+    : `Emits ${initial.demo.name}`;
+---
+
+<section class="pg-shell playground-wrap" aria-labelledby="pg-title">
+  <div class="pg-topbar">
+    <div class="pg-steps" role="group" aria-label="Lesson">
+      {
+        LESSONS.map((lesson, index) => (
+          <button
+            type="button"
+            class:list={["pg-step", { "is-active": index === 0 }]}
+            data-lesson={index}
+            aria-pressed={index === 0 ? "true" : "false"}
+            title={`Lesson ${index + 1}: ${lesson.title}`}
+          >
+            <span class="pg-step-num">{index + 1}.</span>
+            <span class="pg-step-name">{lesson.title}</span>
+          </button>
+        ))
+      }
+    </div>
+
+    <div class="pg-actions">
+      <button id="pg-reset" class="pg-button" type="button">Reset</button>
+      <button id="pg-reload" class="pg-button pg-button-primary" type="button">/ignis reload ▶</button>
+      <button id="pg-demo" class="pg-button" type="button" title={initialDemoTitle}>Run demo</button>
+    </div>
+  </div>
+
+  <div class="pg-grid">
+    <aside class="pg-pane pg-lesson-pane" aria-labelledby="pg-title">
+      <div class="pg-pane-head">
+        <span>Lesson</span>
+      </div>
+
+      <div class="pg-pane-body pg-lesson-body">
+        <h1 class="pg-lesson-title" id="pg-title">{initial.title}</h1>
+        <p class="pg-lesson-description" id="pg-lesson-description">{initial.description}</p>
+
+        <div class="pg-expected">
+          <span class="pg-eyebrow">Expected outcome</span>
+          <p id="pg-expected">{initial.expected}</p>
+        </div>
+      </div>
+    </aside>
+
+    <section class="pg-pane pg-editor-pane" aria-labelledby="pg-editor-label">
+      <div class="pg-pane-head">
+        <span class="pg-file">
+          <span class="pg-file-dot" aria-hidden="true"></span>
+          <span id="pg-file-name">config/ignis/{initial.id}.lua</span>
+        </span>
+      </div>
+
+      <div class="pg-editor-wrap">
+        <pre class="pg-highlight" aria-hidden="true" id="pg-highlight-pre"><code class="language-lua" id="pg-highlight">{initial.code}</code></pre>
+        <textarea
+          class="pg-editor"
+          id="pg-editor"
+          aria-labelledby="pg-editor-label"
+          spellcheck="false"
+          wrap="off"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+        >{initial.code}</textarea>
+      </div>
+
+      <span class="pg-visually-hidden" id="pg-editor-label">Lua code editor</span>
+    </section>
+
+    <aside class="pg-pane pg-server-pane" aria-labelledby="pg-server-title">
+      <div class="pg-pane-head">
+        <span id="pg-server-title">Simulated Server</span>
+      </div>
+
+      <div class="pg-tabs" role="tablist" aria-label="Simulated server views">
+        <button
+          type="button"
+          class="pg-tab is-active"
+          id="pg-tab-console"
+          role="tab"
+          aria-selected="true"
+          aria-controls="pg-panel-console"
+          data-tab="console"
+        >Chat / Console</button>
+        <button
+          type="button"
+          class="pg-tab"
+          id="pg-tab-state"
+          role="tab"
+          aria-selected="false"
+          aria-controls="pg-panel-state"
+          data-tab="state"
+          tabindex="-1"
+        >State</button>
+      </div>
+
+      <div
+        class="pg-tabpanel pg-console-panel"
+        id="pg-panel-console"
+        role="tabpanel"
+        aria-labelledby="pg-tab-console"
+      >
+        <div class="pg-console" id="pg-log" role="log" aria-live="polite" aria-label="Sandbox console"></div>
+
+        <form class="pg-command-form" id="pg-command-form" autocomplete="off">
+          <span class="pg-command-prefix" aria-hidden="true">&gt;</span>
+          <input
+            class="pg-command-input"
+            id="pg-command-input"
+            type="text"
+            placeholder="/heal 6"
+            aria-label="Run a command in the sandbox"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button class="pg-send" id="pg-send" type="submit">Send</button>
+        </form>
+
+        <div class="pg-quick">
+          <span class="pg-quick-label">Trigger</span>
+          <button type="button" class="pg-event" data-event="block.break" title="Break diamond ore at 0, 64, 0">block.break</button>
+          <button type="button" class="pg-event" data-event="player.chat" title="Send a chat message from Steve">player.chat</button>
+        </div>
+      </div>
+
+      <div
+        class="pg-tabpanel pg-state-panel"
+        id="pg-panel-state"
+        role="tabpanel"
+        aria-labelledby="pg-tab-state"
+        hidden
+      >
+        <p class="pg-state-error" id="pg-state-error" hidden></p>
+
+        <dl class="pg-state-table">
+          <dt>name</dt>
+          <dd id="pg-state-player-name">Steve</dd>
+          <dt>hp</dt>
+          <dd><span id="pg-state-player-hp">14</span> / 20</dd>
+          <dt>player.data</dt>
+          <dd><pre class="pg-json" id="pg-state-player-data">{}</pre></dd>
+          <dt>mc.data</dt>
+          <dd><pre class="pg-json" id="pg-state-mc-data">{}</pre></dd>
+          <dt>commands</dt>
+          <dd>
+            <ul class="pg-state-list" id="pg-state-commands">
+              <li class="pg-empty">None</li>
+            </ul>
+          </dd>
+          <dt>listeners</dt>
+          <dd>
+            <ul class="pg-state-list" id="pg-state-listeners">
+              <li class="pg-empty">None</li>
+            </ul>
+          </dd>
+          <dt>pending</dt>
+          <dd id="pg-state-pending-count">0</dd>
+        </dl>
+      </div>
+    </aside>
+  </div>
+
+  <noscript>
+    <p class="pg-noscript">The playground needs JavaScript and WebAssembly to run Lua in the browser.</p>
+  </noscript>
+</section>
+
+<style is:global>
+  .landing-page.playground-page main {
+    padding: 30px 0 72px;
+  }
+
+  .playground-page .landing-nav nav a[aria-current="page"] {
+    color: var(--px-cobalt);
+    border-bottom: 2px solid var(--px-cobalt);
+    padding-bottom: 1px;
+  }
+
+  .playground-wrap {
+    width: min(1440px, calc(100% - 48px));
+    margin-inline: auto;
+  }
+
+  .pg-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .pg-topbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 22px;
+    padding: 12px 14px;
+    border: 1px solid var(--px-rule);
+    border-bottom: 3px solid var(--px-rule);
+    background: var(--px-surface);
+  }
+
+  .pg-steps {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1 1 420px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .pg-steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pg-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--px-muted);
+    font: 500 12px/1 var(--px-sans);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.12s, background-color 0.12s, border-color 0.12s;
+  }
+
+  .pg-step:hover {
+    background: var(--px-paper);
+    color: var(--px-ink);
+  }
+
+  .pg-step.is-active {
+    border-color: var(--px-rule);
+    border-bottom-color: var(--px-cobalt);
+    background: var(--px-surface);
+    color: var(--px-cobalt);
+  }
+
+  .pg-step-num {
+    color: var(--px-muted);
+    font: 500 10px/1 var(--px-mono);
+    letter-spacing: 0.02em;
+  }
+
+  .pg-step.is-active .pg-step-num {
+    color: var(--px-cobalt);
+  }
+
+  .pg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .pg-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid var(--px-rule);
+    border-bottom-width: 3px;
+    background: var(--px-surface);
+    color: var(--px-ink);
+    font: 500 12px/1 var(--px-sans);
+    cursor: pointer;
+    transition: color 0.12s, background-color 0.12s, border-color 0.12s;
+  }
+
+  .pg-button:hover {
+    border-color: var(--px-cobalt);
+    color: var(--px-cobalt);
+  }
+
+  .pg-button:active {
+    border-bottom-width: 1px;
+    margin-top: 2px;
+  }
+
+  .pg-button-primary {
+    border-color: var(--px-cobalt);
+    border-bottom-color: var(--px-cobalt-deep);
+    background: var(--px-cobalt);
+    color: #ffffff;
+    font: 500 11px/1 var(--px-mono);
+    letter-spacing: 0.02em;
+  }
+
+  .pg-button-primary:hover {
+    border-color: var(--px-cobalt-deep);
+    background: var(--px-cobalt-deep);
+    color: #ffffff;
+  }
+
+  .pg-button:disabled,
+  .pg-send:disabled,
+  .pg-event:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .pg-grid {
+    display: grid;
+    grid-template-columns: minmax(240px, 280px) minmax(0, 1fr) minmax(320px, 390px);
+    min-height: 640px;
+    height: clamp(640px, calc(100vh - 300px), 900px);
+    border: 1px solid var(--px-rule);
+    border-bottom: 3px solid var(--px-rule);
+    background: var(--px-surface);
+  }
+
+  .pg-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--px-surface);
+  }
+
+  .pg-lesson-pane {
+    border-right: 1px solid var(--px-rule);
+  }
+
+  .pg-server-pane {
+    border-left: 1px solid var(--px-rule);
+  }
+
+  .pg-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 42px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--px-rule);
+    background: var(--px-paper);
+    color: var(--px-muted);
+    font: 500 10px/1.5 var(--px-mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  .pg-lesson-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 20px 18px 22px;
+    overflow: auto;
+  }
+
+  .pg-lesson-title {
+    margin: 0;
+    color: var(--px-ink);
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+
+  .pg-lesson-description {
+    margin: 0;
+    color: var(--px-muted);
+    font-size: 13px;
+    line-height: 1.62;
+  }
+
+  .pg-expected {
+    padding: 13px 14px 14px;
+    border: 1px solid var(--px-rule);
+    border-bottom: 3px solid var(--px-rule);
+    background: var(--px-paper);
+  }
+
+  .pg-expected .pg-eyebrow {
+    color: var(--px-cobalt);
+  }
+
+  .pg-expected p {
+    margin: 6px 0 0;
+    color: var(--px-ink);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .pg-eyebrow {
+    color: var(--px-muted);
+    font: 500 9px/1.5 var(--px-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .pg-state-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pg-list-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid var(--px-rule-soft);
+    background: var(--px-surface);
+    font: 10px/1.5 var(--px-mono);
+  }
+
+  .pg-list-item code {
+    color: var(--px-ink);
+    font: 10px/1.5 var(--px-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .pg-list-meta {
+    flex: none;
+    color: var(--px-muted);
+    font: 10px/1.5 var(--px-mono);
+  }
+
+  .pg-empty {
+    color: var(--px-muted);
+    font: 10px/1.5 var(--px-mono);
+    padding: 4px 0;
+  }
+
+  .pg-file {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--px-ink);
+    font: 500 11px/1.5 var(--px-mono);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .pg-file-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--px-cobalt);
+  }
+
+  .pg-editor-pane {
+    background: #16191e;
+  }
+
+  .pg-editor-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: #16191e;
+    overflow: hidden;
+  }
+
+  .pg-editor-wrap:focus-within {
+    box-shadow: inset 0 0 0 1px var(--px-cobalt);
+  }
+
+  .pg-highlight,
+  .pg-editor {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 18px 20px;
+    border: 0;
+    font-family: var(--px-mono);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 22px;
+    letter-spacing: 0;
+    tab-size: 4;
+    -moz-tab-size: 4;
+    font-variant-ligatures: none;
+    white-space: pre;
+    word-spacing: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  .pg-highlight {
+    z-index: 1;
+    overflow: hidden;
+    background: #16191e;
+    color: #d6dce4;
+    pointer-events: none;
+  }
+
+  .pg-highlight code {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    tab-size: inherit;
+    white-space: inherit;
+    overflow-wrap: inherit;
+  }
+
+  .pg-editor {
+    z-index: 2;
+    resize: none;
+    outline: none;
+    overflow: auto;
+    background: transparent;
+    color: transparent;
+    caret-color: #eef2ff;
+    scrollbar-width: thin;
+    scrollbar-color: #3a4048 transparent;
+  }
+
+  .pg-editor::selection {
+    background: rgba(31, 53, 214, 0.48);
+    color: transparent;
+  }
+
+  .pg-editor::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pg-editor::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .pg-editor::-webkit-scrollbar-thumb {
+    border: 3px solid #16191e;
+    background: #3a4048;
+  }
+
+  .pg-highlight .token.comment {
+    color: #6f7a88;
+    font-style: italic;
+  }
+
+  .pg-highlight .token.string {
+    color: #8ad6a8;
+  }
+
+  .pg-highlight .token.keyword,
+  .pg-highlight .token.boolean {
+    color: #93a8ff;
+  }
+
+  .pg-highlight .token.number {
+    color: #e6bf6e;
+  }
+
+  .pg-highlight .token.function {
+    color: #c4d4ff;
+  }
+
+  .pg-highlight .token.operator {
+    color: #aeb8c4;
+  }
+
+  .pg-highlight .token.punctuation {
+    color: #87919d;
+  }
+
+  .pg-highlight .token.builtin {
+    color: #7fd1e6;
+  }
+
+  .pg-tabs {
+    display: flex;
+    gap: 2px;
+    flex: none;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--px-rule);
+    background: var(--px-paper);
+  }
+
+  .pg-tab {
+    padding: 8px 10px 7px;
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--px-muted);
+    font: 500 10px/1.5 var(--px-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .pg-tab:hover {
+    background: var(--px-surface);
+    color: var(--px-ink);
+  }
+
+  .pg-tab.is-active {
+    border-color: var(--px-rule-soft);
+    border-bottom-color: var(--px-cobalt);
+    background: var(--px-surface);
+    color: var(--px-cobalt);
+  }
+
+  .pg-tabpanel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .pg-tabpanel[hidden] {
+    display: none;
+  }
+
+  .pg-console {
+    flex: 1;
+    min-height: 240px;
+    overflow: auto;
+    padding: 12px 14px;
+    background: #16191e;
+    color: #d6dce4;
+    font: 11px/1.7 var(--px-mono);
+    scrollbar-width: thin;
+    scrollbar-color: #3a4048 transparent;
+  }
+
+  .pg-console::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pg-console::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .pg-console::-webkit-scrollbar-thumb {
+    border: 3px solid #16191e;
+    background: #3a4048;
+  }
+
+  .pg-log-line {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+  }
+
+  .pg-log-level {
+    padding-top: 1px;
+    color: #7d8794;
+    font: 500 9px/1.7 var(--px-mono);
+    letter-spacing: 0.06em;
+  }
+
+  .pg-log-text {
+    color: #cbd2dc;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .pg-log-sys .pg-log-level {
+    color: #7d8794;
+  }
+
+  .pg-log-sys .pg-log-text {
+    color: #9aa5b3;
+  }
+
+  .pg-log-ok .pg-log-level {
+    color: #6fcf97;
+  }
+
+  .pg-log-ok .pg-log-text {
+    color: #c6efd6;
+  }
+
+  .pg-log-warn .pg-log-level {
+    color: #e5b567;
+  }
+
+  .pg-log-warn .pg-log-text {
+    color: #f0d3a0;
+  }
+
+  .pg-log-err .pg-log-level {
+    color: #ff7a85;
+  }
+
+  .pg-log-err .pg-log-text {
+    color: #ffb5bb;
+  }
+
+  .pg-command-form {
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    padding: 8px 10px;
+    border-top: 1px solid #2a3038;
+    background: #111419;
+  }
+
+  .pg-command-prefix {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border: 1px solid #343a43;
+    border-right: 0;
+    background: #16191e;
+    color: #7d8794;
+    font: 12px/1 var(--px-mono);
+  }
+
+  .pg-command-input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid #343a43;
+    background: #16191e;
+    color: #eceef0;
+    font: 12px/1 var(--px-mono);
+  }
+
+  .pg-command-input::placeholder {
+    color: #6f7a86;
+  }
+
+  .pg-command-input:focus {
+    outline: 2px solid var(--px-cobalt);
+    outline-offset: -1px;
+    border-color: var(--px-cobalt);
+  }
+
+  .pg-send {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--px-cobalt);
+    border-bottom: 3px solid var(--px-cobalt-deep);
+    background: var(--px-cobalt);
+    color: #ffffff;
+    font: 500 11px/1 var(--px-mono);
+    cursor: pointer;
+  }
+
+  .pg-send:hover {
+    border-color: var(--px-cobalt-deep);
+    background: var(--px-cobalt-deep);
+  }
+
+  .pg-quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    padding: 9px 10px;
+    border-top: 1px solid var(--px-rule);
+    background: var(--px-surface);
+  }
+
+  .pg-quick-label {
+    margin-right: 3px;
+    color: var(--px-muted);
+    font: 500 9px/1.5 var(--px-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .pg-event {
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--px-rule);
+    border-bottom-width: 2px;
+    background: var(--px-paper);
+    color: var(--px-ink);
+    font: 11px/1 var(--px-mono);
+    cursor: pointer;
+  }
+
+  .pg-event:hover {
+    border-color: var(--px-cobalt);
+    background: var(--px-surface);
+    color: var(--px-cobalt);
+  }
+
+  .pg-state-panel {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 16px 18px;
+    background: var(--px-surface);
+  }
+
+  .pg-state-table {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 10px 14px;
+    margin: 0;
+    align-items: start;
+    font: 11px/1.5 var(--px-mono);
+  }
+
+  .pg-state-table dt {
+    padding-top: 1px;
+    color: var(--px-muted);
+  }
+
+  .pg-state-table dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--px-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .pg-state-error {
+    margin: 0 0 12px;
+    padding: 9px 10px;
+    border: 1px solid #e0b3b8;
+    border-left: 3px solid #a01f2f;
+    background: #fdf0f1;
+    color: #801a26;
+    font: 11px/1.55 var(--px-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .pg-json {
+    max-height: 170px;
+    margin: 0;
+    overflow: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--px-rule);
+    background: var(--px-paper);
+    color: var(--px-ink);
+    font: 11px/1.6 var(--px-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .pg-noscript {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid #e0b3b8;
+    border-left: 3px solid #a01f2f;
+    background: #fdf0f1;
+    color: #801a26;
+    font: 12px/1.5 var(--px-mono);
+  }
+
+  .pg-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .playground-page :is(button, input, textarea):focus-visible {
+    outline: 2px solid var(--px-cobalt);
+    outline-offset: 2px;
+  }
+
+  .playground-page .pg-editor:focus-visible {
+    outline: none;
+  }
+
+  @media (max-width: 1280px) {
+    .pg-step {
+      padding: 0 12px;
+    }
+  }
+
+  @media (max-width: 1180px) {
+    .pg-grid {
+      grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+      height: auto;
+      min-height: 0;
+    }
+
+    .pg-lesson-pane {
+      min-height: 480px;
+    }
+
+    .pg-editor-pane {
+      min-height: 600px;
+    }
+
+    .pg-server-pane {
+      grid-column: 1 / -1;
+      min-height: 600px;
+      border-top: 1px solid var(--px-rule);
+      border-left: 0;
+    }
+  }
+
+  @media (max-width: 820px) {
+    .pg-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pg-lesson-pane {
+      min-height: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--px-rule);
+    }
+
+    .pg-editor-pane {
+      min-height: 540px;
+    }
+
+    .pg-server-pane {
+      min-height: 560px;
+    }
+
+    .pg-editor-wrap {
+      min-height: 420px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .playground-wrap {
+      width: calc(100% - 32px);
+    }
+
+    .landing-page.playground-page main {
+      padding: 20px 0 48px;
+    }
+
+    .pg-topbar {
+      gap: 10px;
+      padding: 10px;
+    }
+
+    .pg-steps {
+      order: 2;
+      flex-basis: 100%;
+    }
+
+    .pg-actions {
+      order: 3;
+      width: 100%;
+      margin-left: 0;
+    }
+
+    .pg-actions .pg-button {
+      flex: 1 1 auto;
+      padding: 0 10px;
+    }
+
+    .pg-lesson-body {
+      padding: 16px;
+    }
+
+    .pg-lesson-title {
+      font-size: 24px;
+    }
+
+    .pg-editor-wrap {
+      min-height: 380px;
+    }
+
+    .pg-highlight,
+    .pg-editor {
+      padding: 14px;
+      font-size: 12px;
+      line-height: 20px;
+    }
+
+    .pg-server-pane {
+      min-height: 520px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pg-step,
+    .pg-button {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import Prism from "prismjs";
+  // @ts-ignore -- Prism component modules ship without type declarations.
+  import "prismjs/components/prism-lua";
+  import { LESSONS } from "../lib/lessons";
+  import { createIgnisSandbox } from "../lib/ignis-mock";
+  import type { IgnisSandbox, SandboxLogLevel, SandboxState } from "../lib/ignis-mock";
+
+  const LUA_GRAMMAR = Prism.languages.lua;
+  const MAX_LOG_LINES = 400;
+
+  function must<T extends Element>(selector: string): T {
+    const element = document.querySelector<T>(selector);
+    if (element === null) throw new Error(`Playground markup is missing ${selector}`);
+    return element;
+  }
+
+  const editor = must<HTMLTextAreaElement>("#pg-editor");
+  const highlightPre = must<HTMLPreElement>("#pg-highlight-pre");
+  const highlightCode = must<HTMLElement>("#pg-highlight");
+  const fileName = must<HTMLElement>("#pg-file-name");
+
+  const lessonButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".pg-step"));
+  const resetButton = must<HTMLButtonElement>("#pg-reset");
+  const reloadButton = must<HTMLButtonElement>("#pg-reload");
+  const demoButton = must<HTMLButtonElement>("#pg-demo");
+  const eventButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".pg-event"));
+
+  const lessonTitle = must<HTMLElement>("#pg-title");
+  const lessonDescription = must<HTMLElement>("#pg-lesson-description");
+  const expectedOutcome = must<HTMLElement>("#pg-expected");
+
+  const logEl = must<HTMLElement>("#pg-log");
+  const commandForm = must<HTMLFormElement>("#pg-command-form");
+  const commandInput = must<HTMLInputElement>("#pg-command-input");
+  const sendButton = must<HTMLButtonElement>("#pg-send");
+
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".pg-tab"));
+  const consolePanel = must<HTMLElement>("#pg-panel-console");
+  const statePanel = must<HTMLElement>("#pg-panel-state");
+
+  const stateError = must<HTMLElement>("#pg-state-error");
+  const statePlayerName = must<HTMLElement>("#pg-state-player-name");
+  const statePlayerHp = must<HTMLElement>("#pg-state-player-hp");
+  const statePlayerData = must<HTMLElement>("#pg-state-player-data");
+  const stateMcData = must<HTMLElement>("#pg-state-mc-data");
+  const stateCommands = must<HTMLElement>("#pg-state-commands");
+  const stateListeners = must<HTMLElement>("#pg-state-listeners");
+  const statePendingCount = must<HTMLElement>("#pg-state-pending-count");
+
+  let sandbox: IgnisSandbox | null = null;
+  let sandboxEpoch = 0;
+  let currentLesson = 0;
+  let loadedCode: string | null = null;
+  let busy = false;
+
+  function escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function highlightLua(source: string): string {
+    return LUA_GRAMMAR
+      ? Prism.highlight(source, LUA_GRAMMAR, "lua")
+      : escapeHtml(source);
+  }
+
+  function syncScroll(): void {
+    highlightPre.scrollTop = editor.scrollTop;
+    highlightPre.scrollLeft = editor.scrollLeft;
+  }
+
+  function refreshEditor(): void {
+    const html = highlightLua(editor.value);
+    // A trailing newline keeps the backdrop's last line and scrollHeight in
+    // step with the textarea, including when the source itself ends with one.
+    highlightCode.innerHTML = `${html}\n`;
+    syncScroll();
+  }
+
+  function appendLog(message: string, level: SandboxLogLevel): void {
+    const line = document.createElement("div");
+    line.className = `pg-log-line pg-log-${level}`;
+
+    const label = document.createElement("span");
+    label.className = "pg-log-level";
+    label.textContent = level.toUpperCase();
+
+    const text = document.createElement("span");
+    text.className = "pg-log-text";
+    text.textContent = message;
+
+    line.append(label, text);
+    logEl.append(line);
+    while (logEl.childElementCount > MAX_LOG_LINES) logEl.firstElementChild?.remove();
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function clearLogs(): void {
+    logEl.replaceChildren();
+  }
+
+  function renderCommandList(target: HTMLElement, state: SandboxState): void {
+    if (state.commands.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "pg-empty";
+      empty.textContent = "No commands registered.";
+      target.replaceChildren(empty);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const command of state.commands) {
+      const item = document.createElement("li");
+      item.className = "pg-list-item";
+
+      const syntax = document.createElement("code");
+      syntax.textContent = `/${command.syntax}`;
+      item.append(syntax);
+
+      if (command.permission !== undefined) {
+        const permission = document.createElement("span");
+        permission.className = "pg-list-meta";
+        permission.textContent = command.permission;
+        item.append(permission);
+      }
+
+      fragment.append(item);
+    }
+    target.replaceChildren(fragment);
+  }
+
+  function renderListenerList(target: HTMLElement, state: SandboxState): void {
+    if (state.listeners.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "pg-empty";
+      empty.textContent = "No listeners registered.";
+      target.replaceChildren(empty);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const listener of state.listeners) {
+      const item = document.createElement("li");
+      item.className = "pg-list-item";
+
+      const event = document.createElement("code");
+      event.textContent = listener.event;
+
+      const id = document.createElement("span");
+      id.className = "pg-list-meta";
+      id.textContent = `#${listener.id}`;
+
+      item.append(event, id);
+      fragment.append(item);
+    }
+    target.replaceChildren(fragment);
+  }
+
+  function renderJson(target: HTMLElement, value: Record<string, unknown>): void {
+    const json = JSON.stringify(value, null, 2);
+    target.textContent = json === undefined ? "{}" : json;
+  }
+
+  function renderState(state: SandboxState): void {
+    statePlayerName.textContent = state.player.name;
+    statePlayerHp.textContent = String(state.player.hp);
+
+    renderJson(statePlayerData, state.player.data);
+    renderJson(stateMcData, state.data);
+
+    renderCommandList(stateCommands, state);
+    renderListenerList(stateListeners, state);
+
+    statePendingCount.textContent = String(state.pending);
+
+    if (state.error !== null) {
+      stateError.hidden = false;
+      stateError.textContent = state.error;
+    } else {
+      stateError.hidden = true;
+      stateError.textContent = "";
+    }
+  }
+
+  function setActiveLesson(index: number): void {
+    lessonButtons.forEach((button, buttonIndex) => {
+      const active = buttonIndex === index;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function demoDescription(index: number): string {
+    const demo = LESSONS[index].demo;
+    return demo.kind === "command" ? `Runs ${demo.input}` : `Emits ${demo.name}`;
+  }
+
+  function setBusy(value: boolean): void {
+    busy = value;
+    for (const button of [...lessonButtons, resetButton, reloadButton, demoButton, ...eventButtons, sendButton]) {
+      button.disabled = value;
+    }
+  }
+
+  async function exclusive(action: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      appendLog(error instanceof Error ? error.message : String(error), "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function createSandbox(): IgnisSandbox {
+    const epoch = ++sandboxEpoch;
+    return createIgnisSandbox({
+      onLog: (message, level) => {
+        if (epoch === sandboxEpoch) appendLog(message, level);
+      },
+      onStateChange: (state) => {
+        if (epoch === sandboxEpoch) renderState(state);
+      },
+    });
+  }
+
+  function disposeSandbox(): void {
+    const instance = sandbox;
+    sandbox = null;
+    sandboxEpoch += 1;
+    instance?.destroy();
+  }
+
+  async function loadLesson(
+    index: number,
+    options: { clearConsole?: boolean; logIntro?: boolean } = {},
+  ): Promise<void> {
+    const lesson = LESSONS[index];
+    currentLesson = index;
+    setActiveLesson(index);
+
+    lessonTitle.textContent = lesson.title;
+    lessonDescription.textContent = lesson.description;
+    expectedOutcome.textContent = lesson.expected;
+    fileName.textContent = `config/ignis/${lesson.id}.lua`;
+    demoButton.title = demoDescription(index);
+
+    editor.value = lesson.code;
+    loadedCode = null;
+    refreshEditor();
+
+    if (options.clearConsole !== false) clearLogs();
+    if (options.logIntro !== false) {
+      appendLog(`Loading lesson ${index + 1} — ${lesson.title}.`, "sys");
+    }
+
+    const instance = sandbox;
+    if (instance === null) return;
+
+    await instance.reload(lesson.code);
+    if (instance !== sandbox) return;
+
+    const state = instance.getState();
+    if (state.error !== null) {
+      loadedCode = null;
+      return;
+    }
+
+    loadedCode = lesson.code;
+
+    if (options.logIntro !== false) {
+      const target =
+        lesson.demo.kind === "command"
+          ? `Run demo or type ${lesson.demo.input}.`
+          : `Run demo or trigger ${lesson.demo.name}.`;
+      appendLog(`Lesson ready. ${target}`, "sys");
+    }
+  }
+
+  async function resetPlayground(): Promise<void> {
+    disposeSandbox();
+
+    loadedCode = null;
+    sandbox = createSandbox();
+    renderState(sandbox.getState());
+    clearLogs();
+    appendLog("Sandbox reset — player data and health are fresh.", "sys");
+
+    await loadLesson(currentLesson, { clearConsole: false, logIntro: false });
+  }
+
+  async function reloadEditor(): Promise<void> {
+    const instance = sandbox;
+    if (instance === null) {
+      appendLog("Sandbox is not ready yet.", "warn");
+      return;
+    }
+
+    const code = editor.value;
+    appendLog(`/ignis reload — ${LESSONS[currentLesson].id}.lua`, "sys");
+
+    await instance.reload(code);
+    if (instance !== sandbox) return;
+
+    if (instance.getState().error !== null) {
+      loadedCode = null;
+      return;
+    }
+
+    loadedCode = code;
+    appendLog("Scripts reloaded.", "ok");
+  }
+
+  async function ensureLoaded(): Promise<boolean> {
+    const instance = sandbox;
+    if (instance === null) {
+      appendLog("Sandbox is not ready yet.", "warn");
+      return false;
+    }
+
+    if (instance.getState().loaded && loadedCode === editor.value) return true;
+
+    appendLog("Reloading the edited script before the demo.", "sys");
+    await instance.reload(editor.value);
+    if (instance !== sandbox) return false;
+
+    if (instance.getState().error !== null) {
+      loadedCode = null;
+      return false;
+    }
+
+    loadedCode = editor.value;
+    return true;
+  }
+
+  async function runDemo(): Promise<void> {
+    const lesson = LESSONS[currentLesson];
+    if (!(await ensureLoaded())) return;
+
+    const instance = sandbox;
+    if (instance === null) return;
+
+    if (lesson.demo.kind === "command") {
+      appendLog(`> ${lesson.demo.input}`, "sys");
+      await instance.runCommand(lesson.demo.input);
+    } else {
+      appendLog(`> event ${lesson.demo.name}`, "sys");
+      await instance.triggerEvent(lesson.demo.name, lesson.demo.payload);
+    }
+  }
+
+  async function sendCommand(): Promise<void> {
+    const value = commandInput.value.trim();
+    if (value.length === 0) return;
+
+    commandInput.value = "";
+    const instance = sandbox;
+    if (instance === null) {
+      appendLog("Sandbox is not ready yet.", "warn");
+      return;
+    }
+
+    appendLog(`> ${value}`, "sys");
+    await instance.runCommand(value);
+  }
+
+  async function triggerQuickEvent(name: string): Promise<void> {
+    const instance = sandbox;
+    if (instance === null) return;
+
+    const payload =
+      name === "block.break"
+        ? { block: "minecraft:diamond_ore", pos: { x: 0, y: 64, z: 0 } }
+        : { message: "Hello from the playground!" };
+
+    appendLog(`> event ${name}`, "sys");
+    await instance.triggerEvent(name, payload);
+  }
+
+  type TabName = "console" | "state";
+
+  function selectTab(name: TabName): void {
+    tabs.forEach((tab) => {
+      const active = tab.dataset.tab === name;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.tabIndex = active ? 0 : -1;
+    });
+
+    consolePanel.hidden = name !== "console";
+    statePanel.hidden = name !== "state";
+
+    if (name === "state" && sandbox !== null) renderState(sandbox.getState());
+    else logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  editor.addEventListener("input", () => {
+    refreshEditor();
+  });
+
+  editor.addEventListener("scroll", syncScroll, { passive: true });
+
+  editor.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.setRangeText("    ", start, end, "end");
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    requestAnimationFrame(syncScroll);
+  });
+
+  lessonButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const index = Number(button.dataset.lesson);
+      if (!Number.isInteger(index) || index < 0 || index >= LESSONS.length) return;
+      void exclusive(() => loadLesson(index));
+    });
+  });
+
+  resetButton.addEventListener("click", () => {
+    void exclusive(resetPlayground);
+  });
+
+  reloadButton.addEventListener("click", () => {
+    void exclusive(reloadEditor);
+  });
+
+  demoButton.addEventListener("click", () => {
+    void exclusive(runDemo);
+  });
+
+  commandForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void exclusive(sendCommand);
+  });
+
+  eventButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const name = button.dataset.event;
+      if (name === undefined) return;
+      void exclusive(() => triggerQuickEvent(name));
+    });
+  });
+
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      selectTab(tab.dataset.tab === "state" ? "state" : "console");
+    });
+  });
+
+  must<HTMLElement>(".pg-tabs").addEventListener("keydown", (event) => {
+    if (!(event instanceof KeyboardEvent) || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault();
+
+    const current = tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = (current + offset + tabs.length) % tabs.length;
+    selectTab(tabs[next].dataset.tab === "state" ? "state" : "console");
+    tabs[next].focus();
+  });
+
+  function bootstrap(): void {
+    if (sandbox !== null) return;
+
+    refreshEditor();
+    sandbox = createSandbox();
+    renderState(sandbox.getState());
+    clearLogs();
+    appendLog("Starting the wasmoon Lua sandbox…", "sys");
+
+    void exclusive(() =>
+      loadLesson(currentLesson, { clearConsole: false, logIntro: true }),
+    );
+  }
+
+  window.addEventListener("pagehide", disposeSandbox);
+  window.addEventListener("beforeunload", disposeSandbox);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) bootstrap();
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+  } else {
+    bootstrap();
+  }
+</script>

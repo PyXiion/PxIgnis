@@ -13,7 +13,12 @@ export default defineConfig({
         { icon: "discord", label: "Discord", href: "https://discord.gg/FyPWDheyzs" },
         { icon: "download", label: "Modrinth", href: "https://modrinth.com/mod/pxignis" },
       ],
+      expressiveCode: {
+        themes: ["starlight-light"],
+        useStarlightDarkModeSwitch: false,
+      },
       sidebar: [
+        { label: "Playground", link: "/playground" },
         {
           label: "Getting Started",
           slug: "guide/getting-started",

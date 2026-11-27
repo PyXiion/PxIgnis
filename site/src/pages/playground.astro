@@ -1,0 +1,69 @@
+---
+import "../styles/custom.css";
+import Playground from "../components/Playground.astro";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#eceef0" />
+    <title>PxIgnis Playground | Lua scripting for Minecraft Fabric</title>
+    <meta
+      name="description"
+      content="Try PxIgnis Lua in the browser. Edit lessons, reload the sandbox, run commands, and fire events without installing a server."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="landing-page playground-page">
+    <header class="landing-header">
+      <div class="landing-wrap landing-nav">
+        <a class="landing-brand" href="/" aria-label="PxIgnis home">
+          <span class="landing-brand-mark" aria-hidden="true"></span>
+          <span>PxIgnis</span>
+        </a>
+        <nav aria-label="Primary navigation">
+          <a href="/">Overview</a>
+          <a href="/playground" aria-current="page">Playground</a>
+          <a href="/guide/getting-started/">Guide</a>
+          <a href="/reference/mc-api/">Reference</a>
+          <a href="/libraries/overview/">Libraries</a>
+          <a href="https://github.com/pyxiion/PxIgnis">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <Playground />
+    </main>
+
+    <footer class="landing-footer">
+      <div class="landing-wrap landing-footer-inner">
+        <span class="landing-footer-brand">PxIgnis <span>// PyXiion</span></span>
+        <nav class="landing-footer-links" aria-label="Footer">
+          <a href="https://modrinth.com/mod/pxignis">Modrinth</a>
+          <a href="https://github.com/pyxiion/PxIgnis">GitHub</a>
+          <a href="https://discord.gg/FyPWDheyzs">Discord</a>
+        </nav>
+        <div class="landing-translate" aria-label="Machine translation">
+          <span>RU</span>
+          <a id="landing-translate-yandex" href="#" target="_blank" rel="noopener noreferrer">Yandex</a>
+          <a id="landing-translate-google" href="#" target="_blank" rel="noopener noreferrer">Google</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const pageUrl = encodeURIComponent(window.location.href);
+      const yandex = document.getElementById("landing-translate-yandex");
+      const google = document.getElementById("landing-translate-google");
+      if (yandex !== null) {
+        yandex.href = `https://translate.yandex.ru/translate?url=${pageUrl}&lang=en-ru`;
+      }
+      if (google !== null) {
+        google.href = `https://translate.google.com/translate?sl=auto&tl=ru&u=${pageUrl}`;
+      }
+    </script>
+  </body>
+</html>
