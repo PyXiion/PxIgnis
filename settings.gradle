@@ -18,3 +18,4 @@ includeBuild 'pxluanova'
 
 include 'plugins:voice'
 include 'plugins:mapcanvas'
+include 'tools:pxdev-client'

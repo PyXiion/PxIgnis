@@ -61,7 +61,7 @@ function MapCanvas:show(player) end
 function MapCanvas:hide(player) end
 
 ---Sends pending changes now. Otherwise this happens at the end of every tick: one patch (the bounding rectangle of
----changed pixels) per viewer, plus the icons when they changed.
+---changed pixels) per viewer, plus the icons when they changed. Needed before `free()`, which drops unsent changes.
 function MapCanvas:flush() end
 
 ---A filled_map whose map_id is this canvas.
@@ -81,7 +81,8 @@ function MapCanvas:item(name) end
 ---@return MapWall
 function MapCanvas:wall(world, pos, facing, cols, rows, canvases) end
 
----Stops sending and forgets the canvas. Its viewers keep the last image they got.
+---Stops sending and forgets the canvas. Its viewers keep the last image they got; unsent changes are dropped
+---(call `:flush()` first to send them).
 function MapCanvas:free() end
 
 ---@class mapcanvas

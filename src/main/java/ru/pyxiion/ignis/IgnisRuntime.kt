@@ -25,6 +25,8 @@ import ru.pyxiion.ignis.commands.CommandRegistrar
 import ru.pyxiion.ignis.commands.LuaCommandManager
 import ru.pyxiion.ignis.api.wrapper.PlayerWrap
 import ru.pyxiion.ignis.events.GlobalEvents
+import ru.pyxiion.ignis.pxdev.Workbench
+import ru.pyxiion.ignis.runtime.Diagnostics
 import ru.pyxiion.ignis.runtime.EditorSupport
 import ru.pyxiion.ignis.runtime.ReloadResult
 import ru.pyxiion.ignis.runtime.ScriptErrors
@@ -43,7 +45,7 @@ import ru.pyxiion.ignis.storage.StorageManager
 import java.io.ByteArrayInputStream
 import java.nio.file.Path
 
-class IgnisRuntime(private val server: MinecraftServer) {
+class IgnisRuntime(val server: MinecraftServer, private val workbench: Workbench? = null) {
     /** Registries of the running server (data component codecs need them). */
     val registries: net.minecraft.core.HolderLookup.Provider get() = server.registryAccess()
 
@@ -51,12 +53,18 @@ class IgnisRuntime(private val server: MinecraftServer) {
     private val gameDir = FabricLoader.getInstance().gameDir
 
     /** Folders scripts load from, in order; `script_roots` in `config/pxignis.json`, read once per server start. */
-    private val scriptRoots: List<Path> = ScriptRoots.configured(gameDir, configDir)
+    val scriptRoots: List<Path> = ScriptRoots.configured(gameDir, configDir)
 
     val storage = StorageManager(JsonBackend(configDir.resolve("ignis/storage")))
     private val commandManager = LuaCommandManager(server)
     private val vfs = Vfs(scriptRoots)
-    private val environment = ScriptEnvironment(vfs)
+    private val environment = ScriptEnvironment(vfs, workbench)
+    /** True when a Lua environment is loaded (including after a rejected reload). */
+    val loaded: Boolean get() = environment.luaStateOrNull != null
+
+    /** The scripts' state; valid while [loaded]. */
+    val luaState: LuaState get() = environment.luaState
+
     /** `core:ref` of the current Lua state. */
     val refs: RefLib get() = environment.refs
     val modScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -139,14 +147,18 @@ class IgnisRuntime(private val server: MinecraftServer) {
                 compiled += name to LuaC.instance.compile(ByteArrayInputStream(source.toByteArray()), name)
             } catch (e: Exception) {
                 compileErrors += "$name: ${e.message}"
+                Diagnostics.record("error", "compile", e.message ?: e.javaClass.simpleName, name)
             }
         }
         compileErrors.forEach { PxIgnis.logger.error("Ошибка компиляции скрипта {}", it) }
         if (compileErrors.isNotEmpty() && environment.luaStateOrNull != null) {
             PxIgnis.logger.error("PxIgnis reload: cancelled, {} file(s) failed to compile; running scripts kept", compileErrors.size)
-            return ReloadResult(total = compiled.size + compileErrors.size, errors = compileErrors, applied = false)
+            val result = ReloadResult(total = compiled.size + compileErrors.size, errors = compileErrors, applied = false)
+            workbench?.onReload(result)
+            return result
         }
 
+        workbench?.onTeardown()
         storage.saveAll()
         ScriptErrors.resetRateLimit()
 
@@ -178,6 +190,7 @@ class IgnisRuntime(private val server: MinecraftServer) {
                 ScriptWatchdog.guard { state.loader.load(prototype, name, state.globals).call() }
             } catch (e: Exception) {
                 errors += "$name: ${e.message}"
+                Diagnostics.record("error", "script load '$name'", e.message ?: e.javaClass.simpleName, name)
                 // Not sent to chat: the reload summary already lists it.
                 PxIgnis.logger.error("Ошибка при выполнении скрипта $name: ${e.message}", e)
             }
@@ -201,6 +214,7 @@ class IgnisRuntime(private val server: MinecraftServer) {
             files = packagesRun.loaded.map { "pkg:$it" } + compiled.map { it.first },
         )
         lastReload = result
+        workbench?.onReload(result)
         return result
     }
 

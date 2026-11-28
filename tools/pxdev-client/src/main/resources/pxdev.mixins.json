@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "ru.pyxiion.pxdev.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "AbstractContainerScreenAccessor",
+    "CameraMixin",
+    "DisconnectedScreenMixin",
+    "GameRendererMixin",
+    "KeyMappingAccessor",
+    "MouseHandlerInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

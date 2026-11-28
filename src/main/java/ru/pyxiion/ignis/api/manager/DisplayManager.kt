@@ -139,10 +139,16 @@ class DisplayHandle internal constructor(
 
     private val display: Display? get() = entity as? Display
 
+    private var applied: Transformation? = null
+
     /** Reapplies [transform] with the attach offset folded into the translation. */
     internal fun applyTransform() {
         val d = display ?: return
-        d.setTransformation(transform.build(hostOffset))
+        val built = transform.build(hostOffset)
+        // An identical transform must not restart the client's interpolation (static parts of an animated rig would twitch).
+        if (built == applied) return
+        applied = built
+        d.setTransformation(built)
         startInterp = true
     }
 

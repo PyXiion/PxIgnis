@@ -7,6 +7,9 @@ description: Release history for PxIgnis.
 
 ### Breaking
 
+- **PxDev uses managed environments and a Lua workbench.** Use `server start` and `client start/join/open` for
+  lifecycle, and `run` or `repl` with `ext:pxdev` for gameplay and observations. The descriptor-based CLI is removed.
+
 - **`register(syntax, handler, permission)` is removed.** Commands are described by one table and handlers read
   `ctx.args.<name>` instead of positional parameters. A command is player-only unless it sets `anySource = true`, and a `text` argument must be the last element of a
   syntax. See

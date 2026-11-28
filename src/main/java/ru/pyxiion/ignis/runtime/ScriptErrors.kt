@@ -18,6 +18,10 @@ object ScriptErrors {
     @Volatile
     var notifier: ((Message) -> Unit)? = null
 
+    /** Receives every error and warning before rate limiting and before the chat notifier. Null when disabled. */
+    @Volatile
+    var sink: ((Message) -> Unit)? = null
+
     var repeatWindowMillis: Long = 10_000
     var clock: () -> Long = System::currentTimeMillis
 
@@ -51,6 +55,13 @@ object ScriptErrors {
     }
 
     private fun notify(message: Message) {
+        sink?.let {
+            try {
+                it(message)
+            } catch (_: Throwable) {
+                // Diagnostics must never take a script or the server down.
+            }
+        }
         val target = notifier ?: return
         val key = "${message.context}\u0000${message.text}"
         val now = clock()

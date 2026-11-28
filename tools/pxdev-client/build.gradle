@@ -1,0 +1,326 @@
+// pxdev-client: the client-only companion the pxdev CLI drives. Built with the same two MC targets as the core
+// (-PtargetVersion=...); target properties come from gradle/versions/<v>.properties in the root build.
+import java.nio.charset.StandardCharsets
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
+
+plugins {
+    id 'java'
+}
+
+def buildTarget = rootProject.findProperty('targetVersion')
+def obfuscated = rootProject.ext.get('obfuscated').toBoolean()
+def targetJavaVersion = rootProject.ext.get('java_version').toInteger()
+
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+version = rootProject.version
+group = rootProject.group
+
+base {
+    archivesName = 'pxdev-client'
+}
+
+// Per-target build dir (see root build.gradle). Jars stay in build/libs.
+layout.buildDirectory = layout.projectDirectory.dir("build/${buildTarget}")
+base.libsDirectory = layout.projectDirectory.dir('build/libs')
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.ext.get('minecraft_version')}"
+    if (obfuscated) {
+        mappings loom.officialMojangMappings()
+    }
+    def modImpl = obfuscated ? 'modImplementation' : 'implementation'
+    add(modImpl, "net.fabricmc:fabric-loader:${rootProject.ext.get('loader_version')}")
+    add(modImpl, "net.fabricmc.fabric-api:fabric-api:${rootProject.ext.get('fabric_version')}")
+    add(modImpl, "net.fabricmc:fabric-language-kotlin:${rootProject.ext.get('flk_version')}")
+
+    // Integrated worlds host PxIgnis in this client JVM: the core's target dev classes and resources are a mod on
+    // the launch classpath, exactly like the core's own runServer. Loom's external `mods` grouping would only feed
+    // fabric.classPathGroups and would not add the core, so the source-set output is explicit. PxLuaNova and BCEL
+    // come from the root `shadow` configuration; the permissions API is a mod dependency so Loom remaps it to the
+    // target's dev namespace. Minecraft and Fabric APIs stay this project's own Loom dependency, one copy each.
+    runtimeOnly rootProject.sourceSets.main.output
+    // The core's shadow set carries the raw (intermediary) permissions mod on 1.21.x; a raw file would put
+    // net.minecraft.class_* references into the named dev client. Take only the non-mod shadow libraries and
+    // let Loom remap the permissions API for this target.
+    runtimeOnly files(rootProject.configurations.shadow.filter {
+        !it.name.startsWith('fabric-permissions-api-')
+    })
+    add(modImpl, "me.lucko:fabric-permissions-api:${rootProject.ext.get('permissions_api_version')}")
+}
+
+sourceSets {
+    main {
+        java.srcDirs = ["src/main/java", "src/version-${buildTarget}/java"]
+        resources.srcDirs = ["src/main/resources", "src/version-${buildTarget}/resources"]
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", rootProject.ext.get('minecraft_version')
+    inputs.property "loader_version", rootProject.ext.get('loader_version')
+    filteringCharset = "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": rootProject.ext.get('minecraft_version'),
+                "loader_version": rootProject.ext.get('loader_version')
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+    options.release.set(targetJavaVersion)
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+if (obfuscated) {
+    remapJar {
+        archiveBaseName.set "pxdev-client"
+        archiveVersion.set "${project.version}-fabric-${buildTarget}"
+        archiveClassifier.set null
+    }
+} else {
+    jar {
+        archiveBaseName.set "pxdev-client"
+        archiveVersion.set "${project.version}-fabric-${buildTarget}"
+        archiveClassifier.set null
+    }
+}
+
+// ---------------------------------------------------------------------------
+// pxdev dev-client launch
+//
+// `runClient` is the normal Loom dev client. Both launch tasks require an explicit offline client name and an
+// absolute per-client game directory; the first launch seeds options.txt without overwriting an existing file.
+// `pxdevClientDump` writes a plain-JVM launch script into the client's own directory (or -PpxdevLaunchDir) after
+// the normal Loom setup, so two game processes never share a Gradle invocation. It copies the target's Loom
+// launch.cfg next to the script because Loom keeps one launch.cfg per project directory and the second target
+// would otherwise overwrite the first target's configuration. The script inherits the caller's environment
+// (PXDEV_SOCKET_DIR, PXDEV_INSTANCE, DISPLAY) and passes no launcher credentials.
+// ---------------------------------------------------------------------------
+def pxdevClient = project.findProperty('pxdevClient')?.toString()
+def pxdevClientDirValue = project.findProperty('pxdevClientDir')?.toString()
+def pxdevLaunchDirValue = project.findProperty('pxdevLaunchDir')?.toString()
+def pxdevClientPattern = /[A-Za-z0-9][A-Za-z0-9._-]{0,63}/
+
+def pxdevOfflineUuid = { String name ->
+    UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)).toString()
+}
+
+def pxdevLaunchSettings = {
+    if (pxdevClient == null || pxdevClient.isEmpty()) {
+        throw new GradleException('pxdev client launch requires -PpxdevClient=<name>')
+    }
+    if (!(pxdevClient ==~ pxdevClientPattern)) {
+        throw new GradleException("pxdev client name '${pxdevClient}' must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+    }
+    if (pxdevClientDirValue == null || pxdevClientDirValue.isBlank()) {
+        throw new GradleException('pxdev client launch requires -PpxdevClientDir=<absolute dedicated directory>')
+    }
+    Path dir
+    try {
+        dir = Path.of(pxdevClientDirValue)
+    } catch (Exception error) {
+        throw new GradleException("invalid -PpxdevClientDir '${pxdevClientDirValue}'", error)
+    }
+    if (!dir.isAbsolute()) {
+        throw new GradleException("-PpxdevClientDir must be absolute, got '${pxdevClientDirValue}'")
+    }
+    Path launchDir
+    if (pxdevLaunchDirValue == null || pxdevLaunchDirValue.isBlank()) {
+        launchDir = dir.resolve('launch')
+    } else {
+        try {
+            launchDir = Path.of(pxdevLaunchDirValue)
+        } catch (Exception error) {
+            throw new GradleException("invalid -PpxdevLaunchDir '${pxdevLaunchDirValue}'", error)
+        }
+        if (!launchDir.isAbsolute()) {
+            throw new GradleException("-PpxdevLaunchDir must be absolute, got '${pxdevLaunchDirValue}'")
+        }
+    }
+    [name: pxdevClient, dir: dir, launchDir: launchDir]
+}
+
+def pxdevWriteFile = { Path target, byte[] bytes, String permissions ->
+    Path temporary = Files.createTempFile(target.getParent(), '.pxdev-', '.tmp')
+    try {
+        Files.write(temporary, bytes, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)
+        try {
+            Files.setPosixFilePermissions(temporary, PosixFilePermissions.fromString(permissions))
+        } catch (Exception ignored) {
+        }
+        try {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+    } finally {
+        Files.deleteIfExists(temporary)
+    }
+}
+
+def pxdevStripIdentityArgs = { List<String> args ->
+    def result = []
+    for (int index = 0; index < args.size(); index++) {
+        String argument = args[index]
+        if ((argument == '--username' || argument == '--uuid' || argument == '--accessToken')
+                && index + 1 < args.size()) {
+            index++
+            continue
+        }
+        if (argument.startsWith('--username=') || argument.startsWith('--uuid=')
+                || argument.startsWith('--accessToken=')) {
+            continue
+        }
+        result << argument
+    }
+    result
+}
+
+if (pxdevClient != null && !pxdevClient.isEmpty()
+        && pxdevClientDirValue != null && !pxdevClientDirValue.isBlank()) {
+    loom.runs.named('client') {
+        runDirectory.set(project.file(pxdevClientDirValue))
+        task {
+            offline.set(true)
+            setArgs(['--username', pxdevClient,
+                    '--uuid', pxdevOfflineUuid(pxdevClient),
+                    '--accessToken', '0'])
+        }
+    }
+}
+
+def preparePxdevClient = tasks.register('preparePxdevClient') {
+    group = 'pxdev'
+    description = 'Validates pxdev launch properties and seeds a fresh options.txt.'
+    doLast {
+        def settings = pxdevLaunchSettings()
+        Path dir = settings.dir
+        Files.createDirectories(dir)
+        Path options = dir.resolve('options.txt')
+        if (Files.notExists(options)) {
+            try {
+                Files.writeString(options, 'pauseOnLostFocus:false\n', StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            } catch (FileAlreadyExistsException ignored) {
+                // Another process created it; keep the existing options.txt.
+            }
+        }
+    }
+}
+
+tasks.named('runClient') {
+    dependsOn(preparePxdevClient)
+}
+
+tasks.register('pxdevClientDump') {
+    group = 'pxdev'
+    description = 'Writes the exact plain-JVM launch script for this dev client; never starts the game.'
+    dependsOn(preparePxdevClient, 'configureClientLaunch', 'classes', rootProject.tasks.named('classes'))
+
+    doLast {
+        def settings = pxdevLaunchSettings()
+        String name = settings.name
+        Path dir = settings.dir
+        Path launchDir = settings.launchDir
+        Files.createDirectories(launchDir)
+        try {
+            Files.setPosixFilePermissions(launchDir, PosixFilePermissions.fromString('rwx------'))
+        } catch (Exception ignored) {
+        }
+
+        def runTask = tasks.named('runClient', JavaExec).get()
+        def launcher = runTask.javaLauncher.getOrNull()
+        String javaExecutable
+        if (launcher != null) {
+            javaExecutable = launcher.executablePath.asFile.absolutePath
+        } else {
+            javaExecutable = new File(System.getProperty('java.home'), 'bin/java').absolutePath
+        }
+        String mainClass = runTask.mainClass.get()
+        def classpath = runTask.classpath.files.collect { it.absolutePath }
+
+        def pxignisResources = rootProject.sourceSets.main.output.resourcesDir
+        boolean hasCore = classpath.any { new File(it).canonicalFile == pxignisResources.canonicalFile }
+        if (!hasCore) {
+            throw new GradleException('pxdev client launch is missing the PxIgnis resources directory')
+        }
+        if (!classpath.any { new File(it).name.startsWith('fabric-language-kotlin-') }) {
+            throw new GradleException('pxdev client launch is missing Fabric Language Kotlin')
+        }
+
+        def jvmArgs = runTask.allJvmArgs.findAll { !it.startsWith('@') }
+        ['-Dfabric.dli.env=', '-Dfabric.dli.main='].each { prefix ->
+            if (!jvmArgs.any { it.startsWith(prefix) }) {
+                throw new GradleException("runClient did not expose '${prefix}'; cannot dump a Loom dev launch")
+            }
+        }
+        String configPrefix = '-Dfabric.dli.config='
+        String configArgument = jvmArgs.find { it.startsWith(configPrefix) }
+        if (configArgument == null) {
+            throw new GradleException("runClient did not expose '${configPrefix}'; cannot dump a Loom dev launch")
+        }
+        Path configSource = Path.of(configArgument.substring(configPrefix.length()))
+        if (!Files.isRegularFile(configSource)) {
+            throw new GradleException("runClient launch configuration is missing: ${configSource}")
+        }
+        Path configTarget = launchDir.resolve('launch.cfg')
+        pxdevWriteFile(configTarget, Files.readAllBytes(configSource), 'rw-------')
+        jvmArgs = jvmArgs.collect {
+            it.startsWith(configPrefix) ? configPrefix + configTarget.toAbsolutePath().toString() : it
+        }
+
+        def programArgs = []
+        programArgs.addAll(runTask.args)
+        runTask.argumentProviders.each { provider -> programArgs.addAll(provider.asArguments()) }
+        programArgs = pxdevStripIdentityArgs(programArgs)
+        String uuid = pxdevOfflineUuid(name)
+        // Minecraft's main marks --accessToken required even in offline mode; '0' is the offline placeholder, not
+        // a launcher credential. No account, token or profile from a launcher is ever read or passed.
+        programArgs.addAll(['--username', name, '--uuid', uuid, '--accessToken', '0'])
+
+        def environment = new LinkedHashMap<String, Object>()
+        environment.putAll(loom.runs.named('client').get().environmentVars.get())
+        environment.each { key, value ->
+            if (!(key ==~ /[A-Za-z_][A-Za-z0-9_]*/)) {
+                throw new GradleException("runClient has an invalid environment variable name '${key}'")
+            }
+        }
+
+        def quote = { String value -> "'" + value.replace("'", "'\"'\"'") + "'" }
+        def command = []
+        command.addAll([javaExecutable])
+        command.addAll(jvmArgs)
+        command.addAll(['-classpath', classpath.join(File.pathSeparator), mainClass])
+        command.addAll(programArgs)
+        def scriptLines = ['#!/bin/sh', 'set -eu', "cd ${quote(dir.toString())}"]
+        environment.each { key, value ->
+            scriptLines << "export ${key}=${quote(String.valueOf(value))}"
+        }
+        scriptLines << ('exec ' + command.collect(quote).join(' '))
+
+        Path script = launchDir.resolve('launch.sh')
+        pxdevWriteFile(script, (scriptLines.join('\n') + '\n').getBytes(StandardCharsets.UTF_8), 'rwx------')
+        logger.lifecycle("pxdev client '{}' launch script: {}", name, script)
+        println "PXDEV_LAUNCH ${script.toAbsolutePath()}"
+    }
+}

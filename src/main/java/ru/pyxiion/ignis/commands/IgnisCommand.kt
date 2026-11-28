@@ -53,14 +53,16 @@ object IgnisCommand {
         ctx.source.sendSuccess({ Component.literal(text).withStyle(color) }, false)
     }
 
-    private fun reload(ctx: CommandContext<CommandSourceStack>, runtime: IgnisRuntime): Int = try {
-        val result = runtime.reload()
-        reply(ctx, result.summary(), if (result.ok) ChatFormatting.GREEN else ChatFormatting.RED)
-        if (result.ok) 1 else 0
-    } catch (e: Throwable) {
-        PxIgnis.logger.error("Ошибка при перезагрузке PxIgnis: ${e.message}", e)
-        ctx.source.sendFailure(Component.literal("Ошибка при перезагрузке PxIgnis: ${e.message}"))
-        0
+    private fun reload(ctx: CommandContext<CommandSourceStack>, runtime: IgnisRuntime): Int {
+        return try {
+            val result = runtime.reload()
+            reply(ctx, result.summary(), if (result.ok) ChatFormatting.GREEN else ChatFormatting.RED)
+            if (result.ok) 1 else 0
+        } catch (e: Throwable) {
+            PxIgnis.logger.error("Ошибка при перезагрузке PxIgnis: ${e.message}", e)
+            ctx.source.sendFailure(Component.literal("Ошибка при перезагрузке PxIgnis: ${e.message}"))
+            0
+        }
     }
 
     private fun status(ctx: CommandContext<CommandSourceStack>, runtime: IgnisRuntime): Int {

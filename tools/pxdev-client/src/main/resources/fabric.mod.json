@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "pxdev-client",
+  "version": "${version}",
+  "name": "pxdev client bridge",
+  "description": "Client-only bridge for the local pxdev testing CLI.",
+  "license": "LGPL-3.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "ru.pyxiion.pxdev.client.PxdevClient"
+    ]
+  },
+  "mixins": [
+    "pxdev.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}

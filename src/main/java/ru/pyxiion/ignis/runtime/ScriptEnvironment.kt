@@ -25,6 +25,7 @@ import ru.pyxiion.ignis.sandbox.PluginModules
 import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.ignis.parallel.StdlibRegistry
 import ru.pyxiion.ignis.parallel.installFreeze
+import ru.pyxiion.ignis.pxdev.Workbench
 
 /**
  * Убирает из окружения то, что исполняет байткод или читает файлы мимо [Vfs].
@@ -96,7 +97,7 @@ internal fun installStdlib(
     return StdlibRegistry(globals)
 }
 
-class ScriptEnvironment(private val vfs: Vfs) {
+class ScriptEnvironment(private val vfs: Vfs, private val workbench: Workbench? = null) {
     private var _state: LuaState? = null
     val luaState: LuaState get() = _state!!
     val luaStateOrNull: LuaState? get() = _state
@@ -113,7 +114,9 @@ class ScriptEnvironment(private val vfs: Vfs) {
             .build()
         refs.disposeAll() // the old state's effects, computed refs and bindings
         refs = newRefs()
-        val stdlib = installStdlib(state, vfs, packages, plugins.modules, refs)
+        workbench?.beginEnvironment()
+        val modules = workbench?.modules(plugins.modules) ?: plugins.modules
+        val stdlib = installStdlib(state, vfs, packages, modules, refs)
 
         val globals = state.globals
         globals.set("register", commandRegistrar.registerFunction)

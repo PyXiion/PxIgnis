@@ -29,6 +29,8 @@ import ru.pyxiion.ignis.api.manager.SidebarManager
 import ru.pyxiion.ignis.api.util.Reactive
 import ru.pyxiion.ignis.commands.IgnisCommand
 import ru.pyxiion.ignis.events.GameEvents
+import ru.pyxiion.ignis.pxdev.Workbench
+import ru.pyxiion.ignis.runtime.Diagnostics
 import ru.pyxiion.ignis.runtime.EditorSupport
 import ru.pyxiion.ignis.runtime.ScriptErrors
 import ru.pyxiion.ignis.runtime.ScriptWatchdog
@@ -52,21 +54,28 @@ class PxIgnis : ModInitializer {
         var runtimeOrNull: IgnisRuntime? = null
     }
 
+    private var workbench: Workbench? = null
+
     override fun onInitialize() {
+        workbench = Workbench.start()
+        Diagnostics.record("info", "startup", "PxIgnis initializing (mode ${FabricLoader.getInstance().environmentType})")
 
         ServerLifecycleEvents.SERVER_STARTED.register(fun(server) {
             ScriptWatchdog.serverThread = Thread.currentThread()
+            Diagnostics.record("info", "startup", "Minecraft server started")
             val rt = try {
                 EditorSupport.install(
                     FabricLoader.getInstance().configDir.resolve("ignis"),
                     FabricLoader.getInstance().getModContainer(MOD_ID).flatMap { it.findPath("lua-types") }.orElse(null),
                 )
-                IgnisRuntime(server)
+                IgnisRuntime(server, workbench)
             } catch (e: Throwable) {
                 logger.error("Ошибка при запуске PxIgnis: ${e.message}", e)
+                Diagnostics.record("error", "startup", "PxIgnis failed to start: ${e.message ?: e.javaClass.simpleName}")
                 return
             }
             runtimeOrNull = rt
+            workbench?.attach(rt)
             PlayerMoveDispatcher.handler = { player, from, to -> GameEvents.move(player, from, to) }
             // Ошибка скрипта не должна лишать сервер рантайма и `/ignis reload`.
             try {
@@ -74,18 +83,21 @@ class PxIgnis : ModInitializer {
                 rt.eventManager.fire("server_start")
             } catch (e: Throwable) {
                 logger.error("Ошибка при запуске скриптов PxIgnis: ${e.message}", e)
+                Diagnostics.record("error", "startup", "initial script load failed: ${e.message ?: e.javaClass.simpleName}")
             }
         })
 
         // SERVER_STOPPING срабатывает в начале stopServer, игроки отключаются уже после него:
         // ссылку на рантайм держим до SERVER_STOPPED, чтобы DISCONNECT выполнил очистку.
         ServerLifecycleEvents.SERVER_STOPPING.register(fun(_) {
+            workbench?.onShutdown()
             runtimeOrNull?.shutdown()
         })
 
         ServerLifecycleEvents.SERVER_STOPPED.register(fun(server) {
             PlayerMoveDispatcher.handler = null
             runtimeOrNull = null
+            workbench?.detach()
         })
 
         // Ванильный /reload пересобирает дерево команд, поэтому Lua-команды регистрируются заново вместе со скриптами.
@@ -145,15 +157,18 @@ class PxIgnis : ModInitializer {
 
         ServerPlayerEvents.JOIN.register { player ->
             DisplayManager.requestRecheck()
+            workbench?.updatePlayers()
             GameEvents.join(player)
         }
 
         ServerPlayerEvents.AFTER_RESPAWN.register { oldPlayer, newPlayer, alive ->
             DisplayManager.requestRecheck()
+            workbench?.updatePlayers()
             GameEvents.respawn(newPlayer, alive)
         }
 
         ServerPlayConnectionEvents.DISCONNECT.register(fun(handler, server) {
+            server.execute { workbench?.updatePlayers() }
             val rt = runtimeOrNull ?: return
             rt.containers.closeAll(handler.player)
             GameEvents.leave(handler.player)

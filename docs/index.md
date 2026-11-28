@@ -8,3 +8,5 @@ code. Changelog entries describe what changed; these describe the reasoning.
 - [Event model](./events.md) — event tables, cancellation, priorities, fail-closed errors and the event name rule.
 - [Dialogs](./dialogs.md) — raw vanilla API versus the Lua library, click routing and validation, the pause-menu pack.
 - [Plugins and script packages](./plugins.md) — plugin lifecycle/`ext:` modules/LuaConvert, script-package manifests and load order, async suspend bridge (Kotlin ↔ Lua), and plugin integrations (`ignis-voice`, `ignis-mapcanvas`).
+- [Minecraft test environments](./pxdev.md) — manage offline single-player and multiplayer instances with PxDev.
+- [Lua workbench](./pxdev-workbench.md) — run scenarios with native PxIgnis APIs, client input, and images.
