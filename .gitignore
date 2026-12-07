@@ -12,6 +12,10 @@ logs/
 
 net/
 
+__pycache__/
+*.pyc
+.ruff_cache/
+
 site/.astro/
 site/node_modules/
 site/dist/
