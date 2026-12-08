@@ -60,7 +60,8 @@ data class DimensionSpec(
         }
         val flat = generator as? Generator.Flat ?: return
         if (flat.layers.isEmpty()) throw SpecError("generator.flat needs at least one layer")
-        var total = 0
+        // Long: a thickness may be up to Int.MAX_VALUE, and two of them overflow an Int total past the check.
+        var total = 0L
         for ((block, thickness) in flat.layers) {
             validateId(block, "flat layer block")
             if (!blockExists(block)) throw SpecError("flat layer block '$block' does not exist")

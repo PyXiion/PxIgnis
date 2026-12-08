@@ -76,8 +76,13 @@ class CommandRegistrar(
         val problems = ArrayList(CommandSpec.emptyGroups(groups))
         for (spec in groups.filter { it.children.isNotEmpty() }) {
             val helpCommand = Command<CommandSourceStack> { ctx -> help(ctx, spec) }
+            // The help entry must carry the handle's own argument types: the trie creates every argument node of a
+            // path, and a group registers no entry of its own, so nothing else would create them. The types only
+            // have to parse (`getValue` would fail on an empty map); the help executor reads no argument.
+            val argTypes = spec.argTypes.mapValues { ArgumentTypes.resolveType(it.value) }
+                .mapValues { commandManager.brigadierType(it.value) }
             val entries = spec.entries<CommandSourceStack>(
-                emptyMap(),
+                argTypes,
                 executor = { helpCommand },
                 grantsVisibility = false,
                 checksPermission = false,

@@ -58,6 +58,12 @@ end }
 register { "smokesuggest <kit:word>", anySource = true,
     suggest = { kit = function(ctx) return { "a", "b" } end }, run = function() end }
 
+-- A run-less group with an argument whose only child is another run-less group: nothing under it ever registers an
+-- entry, so the generated help is the only entry that creates the argument node. `CommandRegistrar.finish` must give
+-- it the handle's own types, or the trie throws `NoSuchElementException` and no script command is registered at all.
+local smokearena = register { "smokearena <id:int>", anySource = true }
+smokearena:sub { "lobby" }
+
 -- ошибки регистрации: бросаются при загрузке, ничего не регистрируют
 local function registerFails(what, needle, tbl)
     step("register error: " .. what, function() expectError(needle, register, tbl) end)
@@ -840,6 +846,13 @@ mc.on("server_start", function()
     end)
     step("commands: a handle without run lists its subcommands", function()
         execOk("smokegrp", 1)
+    end)
+    step("commands: run-less group with arguments does not abort registration", function()
+        -- Nothing below `smokearena` registers an entry, so its help is the only registration creating the `id`
+        -- node. Without the handle's types the trie threw NoSuchElementException out of `finish`, and the
+        -- `registerAll()` after it never ran: every script command was gone. A sibling command still resolving is
+        -- the observable half; the help node itself stays hidden (`grantsVisibility = false`).
+        execOk("smokecmd", 1)
     end)
     step("commands: choice argument is in ctx.args", function()
         mc.execute("smokechoice да")

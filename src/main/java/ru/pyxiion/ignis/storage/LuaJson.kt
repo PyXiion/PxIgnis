@@ -86,7 +86,9 @@ object LuaJson {
         if (value.isint()) return JsonPrimitive(value.toint())
         val d = value.todouble()
         if (d.isNaN() || d.isInfinite()) throw LuaError("$path: number $d is not representable in JSON")
-        if (d == Math.floor(d) && d >= -9.223372036854775E18 && d < 9.223372036854775E18) {
+        // The exact integer range of a double: 2^53. Beyond it a Double toLong loses nothing up to 2^63, but the
+        // upper bound must be exclusive and the lower one inclusive, or -2^63 would fall through to a double.
+        if (d == Math.floor(d) && d >= -9.223372036854775808E18 && d < 9.223372036854775808E18) {
             return JsonPrimitive(d.toLong())
         }
         return JsonPrimitive(d)

@@ -171,20 +171,38 @@ fun generateCommandPaths(syntax: String): List<List<SyntaxNode>> {
         }
     }
 
-    var count = nodes.count { it is SyntaxNode.Argument && it.isOptional } + 1L
-    for (node in nodes) {
-        if (node is SyntaxNode.Argument && node.isChoice) {
-            count *= parseChoiceOptions(node.typeDef).size
+    // The exact expansion, summed over the prefixes the optional arguments produce: the builder drops optionals
+    // from the right, so a choice behind a dropped optional does not multiply. Computed before building anything,
+    // so a huge expansion is rejected without allocating it. Each step stops at the cap, so the counts cannot
+    // overflow into passing the check.
+    val optionalIndices = nodes.indices.filter { i ->
+        (nodes[i] as? SyntaxNode.Argument)?.isOptional == true
+    }
+    var count = 0L
+    for (keepCount in 0..optionalIndices.size) {
+        val omit = optionalIndices.drop(keepCount).toSet()
+        var expanded = 1L
+        for ((index, node) in nodes.withIndex()) {
+            if (index in omit) continue
+            if (node is SyntaxNode.Argument && node.isChoice) {
+                expanded = cappedProduct(expanded, parseChoiceOptions(node.typeDef).size.toLong())
+            }
         }
+        count = minOf(count + expanded, MAX_VARIANTS + 1L)
         require(count <= MAX_VARIANTS) { "Syntax '$syntax' expands to more than $MAX_VARIANTS variants" }
     }
     return buildSyntaxVariants(nodes).flatMap(::expandChoices)
 }
 
+/** [a] * [b], clamped to [MAX_VARIANTS] + 1: the cap is checked on the result, so saturating is enough. */
+private fun cappedProduct(a: Long, b: Long): Long =
+    if (a > MAX_VARIANTS + 1L || b > MAX_VARIANTS + 1L) MAX_VARIANTS + 1L
+    else minOf(a * b, MAX_VARIANTS + 1L)
+
 private const val CHOICE_PREFIX = "choice="
 private val ARGUMENT_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
-/** Most variants one syntax may expand to (optional arguments times the alternatives of every `choice`). */
+/** Most paths one syntax may expand to: every optional prefix, times the alternatives of the choices it keeps. */
 const val MAX_VARIANTS = 128
 
 /** `choice=a,b` options; each must be a single non-blank word, because each becomes a Brigadier literal. */

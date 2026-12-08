@@ -142,8 +142,9 @@ EOF
     local ok fail errors done_
     ok=$(grep -c '^\[SMOKE\] .*: OK$' "$log" || true)
     fail=$(grep '^\[SMOKE\] .*: FAIL' "$log" || true)
-    # Errors the smoke script provokes on purpose: a throwing handler (fail-closed events) and a runaway task (watchdog).
-    errors=$(grep -E '/(ERROR|FATAL)\]' "$log" | grep -vE 'smoke: expected failure|ignis-smoke\.lua:[0-9]+: script exceeded the' || true)
+    # Errors the smoke script provokes on purpose: a throwing handler (fail-closed events), a runaway task (watchdog),
+    # and a run-less group that is intentionally left without a runnable subcommand.
+    errors=$(grep -E '/(ERROR|FATAL)\]' "$log" | grep -vE 'smoke: expected failure|ignis-smoke\.lua:[0-9]+: script exceeded the|command /smokearena <id:int> lobby: a handle without run needs subcommands' || true)
     done_=$(grep -c '^\[SMOKE\] all done' "$log" || true)
 
     local status=0

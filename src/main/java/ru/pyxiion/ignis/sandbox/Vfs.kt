@@ -115,8 +115,21 @@ class Vfs(val roots: List<Path>) {
         val realRoot = root.toRealPath()
         val target = realRoot.resolve(relPath).normalize()
         if (!target.startsWith(realRoot) || target == realRoot) throw IOException("path '$relPath' leaves the script root")
-        java.nio.file.Files.createDirectories(target.parent)
-        if (!target.parent.toRealPath().startsWith(realRoot)) throw IOException("path '$relPath' leaves the script root")
+        val parent = target.parent
+        // The deepest part of the parent that already exists must be inside the root: createDirectories follows a
+        // symlinked component and would create folders outside the root before the check below could reject it.
+        var existing: Path? = parent
+        while (existing != null && !java.nio.file.Files.exists(existing, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            existing = existing.parent
+        }
+        val realExisting = try {
+            existing?.toRealPath()
+        } catch (e: IOException) {
+            throw IOException("path '$relPath' leaves the script root")
+        }
+        if (realExisting != null && !realExisting.startsWith(realRoot)) throw IOException("path '$relPath' leaves the script root")
+        java.nio.file.Files.createDirectories(parent)
+        if (!parent.toRealPath().startsWith(realRoot)) throw IOException("path '$relPath' leaves the script root")
         if (java.nio.file.Files.exists(target) && !target.toRealPath().startsWith(realRoot)) {
             throw IOException("path '$relPath' leaves the script root")
         }
