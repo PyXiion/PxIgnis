@@ -266,6 +266,17 @@ description: Release history for PxIgnis.
   defaults to `0xFFFFFFFF`, the colour of the `text` style.
 - **A panel whose build fails leaves nothing behind.** The shield display and the displays of the part already built stayed
   in the world.
+- **A flat-layer total above `height` is refused even when the thicknesses overflow.** Two layers of
+  `2147483647` blocks summed to a negative total, passed the check, and went into the data pack as a nonsense count.
+- **`struct:save` cannot create folders outside the script root.** With a symlinked folder inside the root, the save was
+  refused but the intermediate folders had already been made on the other side of the link.
+- **`-2^63` in `mc.data` is written as an integer.** The integer range's lower bound sat one `double` step too high, so
+  the value went into the file as `-9.2233720368547758E18` instead of `-9223372036854775808`.
+- **A command whose variants fit in the 128 limit registers.** Choices behind optional arguments were counted into
+  every prefix, so five optional two-way choices counted 192 paths instead of 63 and the command was refused.
+- **A run-less command group with arguments no longer unregisters every script command.** When every command below it
+  was also a group, building its help failed and registration never ran, leaving no script commands until the next
+  successful reload.
 
 ## 0.20.0 — ui3d panels, core:ref, virtual displays (2026-11-15)
 
