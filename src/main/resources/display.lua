@@ -8,7 +8,8 @@
 -- Handles returned here wrap the core handle (`h.h`): they forward set/moveTo/attach/detach/show/hide/remove/
 -- onClick/onAttack and read `valid`, `pos`, `kind`, `id`, and add animate/spin/flyTo/fade/life. Transform tables are
 -- `{t = {x,y,z}, l = quat, s = number | {x,y,z}, r = quat}` (translate, left rotation, scale, right rotation) or a
--- row-major 16-number matrix. Quaternions are `{x = , y = , z = , w = }` (a plain {x, y, z, w} array works as well).
+-- row-major 16-number matrix. Quaternions are `quat(x, y, z, w)` values or plain `{x = , y = , z = , w = }`
+-- tables (a `{x, y, z, w}` array works as well); rotation and matrix math is in `math.quat` and `math.mat`.
 local display = {}
 
 local TAU = 2 * math.pi
@@ -27,134 +28,14 @@ local function vec3(v, what)
     return { x = comp(v, "x", 1, what), y = comp(v, "y", 2, what), z = comp(v, "z", 3, what) }
 end
 
-local quat = {}
+-- Quaternion and matrix math: the global `quat()` constructor and `math.quat` / `math.mat`.
+local quat, mat = math.quat, math.mat
 
-function quat.identity() return { x = 0, y = 0, z = 0, w = 1 } end
-
+-- Components of a quaternion in any form (quat value or plain table); nil reads as identity.
 local function qget(q)
     if q == nil then return 0, 0, 0, 1 end
     return comp(q, "x", 1, "quaternion"), comp(q, "y", 2, "quaternion"), comp(q, "z", 3, "quaternion"), comp(q, "w", 4, "quaternion")
 end
-
---- Rotation of `rad` radians about `axis` (any length, normalised here).
-function quat.axis(axis, rad)
-    local a = vec3(axis, "axis")
-    local len = math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
-    if len == 0 then error("display.quat.axis: axis must not be zero", 2) end
-    local s = math.sin(rad / 2) / len
-    return { x = a.x * s, y = a.y * s, z = a.z * s, w = math.cos(rad / 2) }
-end
-
---- Hamilton product: `mul(a, b)` applies b first, then a.
-function quat.mul(a, b)
-    local ax, ay, az, aw = qget(a)
-    local bx, by, bz, bw = qget(b)
-    return {
-        x = aw * bx + ax * bw + ay * bz - az * by,
-        y = aw * by - ax * bz + ay * bw + az * bx,
-        z = aw * bz + ax * by - ay * bx + az * bw,
-        w = aw * bw - ax * bx - ay * by - az * bz,
-    }
-end
-
---- Yaw about Y, pitch about X, roll about Z (radians); applied roll first, then pitch, then yaw.
-function quat.euler(yaw, pitch, roll)
-    local qy = quat.axis({ 0, 1, 0 }, yaw or 0)
-    local qx = quat.axis({ 1, 0, 0 }, pitch or 0)
-    local qz = quat.axis({ 0, 0, 1 }, roll or 0)
-    return quat.mul(qy, quat.mul(qx, qz))
-end
-
-function quat.slerp(a, b, t)
-    local ax, ay, az, aw = qget(a)
-    local bx, by, bz, bw = qget(b)
-    local dot = ax * bx + ay * by + az * bz + aw * bw
-    if dot < 0 then bx, by, bz, bw, dot = -bx, -by, -bz, -bw, -dot end
-    local k0, k1
-    if dot > 0.9995 then
-        k0, k1 = 1 - t, t
-    else
-        local theta = math.acos(dot)
-        local sin = math.sin(theta)
-        k0, k1 = math.sin((1 - t) * theta) / sin, math.sin(t * theta) / sin
-    end
-    local x, y, z, w = ax * k0 + bx * k1, ay * k0 + by * k1, az * k0 + bz * k1, aw * k0 + bw * k1
-    local n = math.sqrt(x * x + y * y + z * z + w * w)
-    return { x = x / n, y = y / n, z = z / n, w = w / n }
-end
-
-local function quatMatrix(q)
-    local x, y, z, w = qget(q)
-    local n = x * x + y * y + z * z + w * w
-    local s = n > 0 and 2 / n or 0
-    local xx, yy, zz = x * x * s, y * y * s, z * z * s
-    local xy, xz, yz = x * y * s, x * z * s, y * z * s
-    local wx, wy, wz = w * x * s, w * y * s, w * z * s
-    return {
-        1 - yy - zz, xy - wz, xz + wy,
-        xy + wz, 1 - xx - zz, yz - wx,
-        xz - wy, yz + wx, 1 - xx - yy,
-    }
-end
-
-local function mul3(a, b)
-    local r = {}
-    for i = 0, 2 do
-        for j = 0, 2 do
-            r[i * 3 + j + 1] = a[i * 3 + 1] * b[j + 1] + a[i * 3 + 2] * b[j + 4] + a[i * 3 + 3] * b[j + 7]
-        end
-    end
-    return r
-end
-
-local mat = {}
-
---- Row-major 4x4 (16 numbers, translation in elements 4, 8, 12): the shape `transform` accepts.
-function mat.identity()
-    return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }
-end
-
---- translate(t) * rotate(l) * scale(s) * rotate(r); every argument is optional.
-function mat.compose(t, l, s, r)
-    local tv = t and vec3(t, "translation") or { x = 0, y = 0, z = 0 }
-    local sv = s and vec3(s, "scale") or { x = 1, y = 1, z = 1 }
-    local a = mul3(mul3(quatMatrix(l), { sv.x, 0, 0, 0, sv.y, 0, 0, 0, sv.z }), quatMatrix(r))
-    return {
-        a[1], a[2], a[3], tv.x,
-        a[4], a[5], a[6], tv.y,
-        a[7], a[8], a[9], tv.z,
-        0, 0, 0, 1,
-    }
-end
-
-function mat.mul(a, b)
-    local r = {}
-    for i = 0, 3 do
-        for j = 1, 4 do
-            r[i * 4 + j] = a[i * 4 + 1] * b[j] + a[i * 4 + 2] * b[4 + j] + a[i * 4 + 3] * b[8 + j] + a[i * 4 + 4] * b[12 + j]
-        end
-    end
-    return r
-end
-
---- Transforms a point.
-function mat.apply(m, v)
-    local p = vec3(v, "point")
-    return {
-        x = m[1] * p.x + m[2] * p.y + m[3] * p.z + m[4],
-        y = m[5] * p.x + m[6] * p.y + m[7] * p.z + m[8],
-        z = m[9] * p.x + m[10] * p.y + m[11] * p.z + m[12],
-    }
-end
-
---- A `transform` value (table form or matrix) as a matrix.
-function mat.from(tr)
-    if tr == nil then return mat.identity() end
-    if tr[16] ~= nil then return tr end
-    return mat.compose(tr.t, tr.l, tr.s, tr.r)
-end
-
-display.quat, display.mat = quat, mat
 
 -- ── Handles ────────────────────────────────────────────────────────────
 
@@ -267,7 +148,7 @@ function D:spin(axis, period, opts)
         if not self.h.valid then return self:stopSpin() end
         angle = angle + d
         local tr = copy(self._tr or {})
-        tr.r = quat.mul(quat.axis(axis, angle), baseR)
+        tr.r = quat.mul(quat.axis(axis, angle), baseR or quat.identity())
         self:animate({ transform = tr }, step)
     end)
     track(self, self._spin)
@@ -553,27 +434,6 @@ local function tangent(a)
     local axis=math.abs(a.x)<.8 and {x=1,y=0,z=0} or {x=0,y=1,z=0}
     return unit(cross(a,axis))
 end
-local function pointing(a,b)
-    a,b=unit(a),unit(b)
-    local cos=math.max(-1,math.min(1,dot(a,b)))
-    local axis=cross(a,b)
-    local sin=length(axis)
-    if sin<1e-14 then
-        return cos>=0 and quat.identity() or quat.axis(tangent(a),math.pi)
-    end
-    -- Evaluate the better-conditioned half-angle on each side of 90°.
-    -- Near alignment, cos rounds to one before sin loses its signal;
-    -- near the antipode, preserve the axis and derive w from sin.
-    if cos>=0 then
-        local w=math.sqrt((1+cos)*.5)
-        local k=.5/w
-        return {x=axis.x*k,y=axis.y*k,z=axis.z*k,w=w}
-    end
-    local v=math.sqrt((1-cos)*.5)
-    local k=v/sin
-    return {x=axis.x*k,y=axis.y*k,z=axis.z*k,w=.5*sin/v}
-end
-local function qinv(q) return {x=-q.x,y=-q.y,z=-q.z,w=q.w} end
 local function xyz() return {x=0,y=0,z=0} end
 local function localTranslation(tr)
     return tr and tr.t and vec3(tr.t,"bone translation") or xyz()
@@ -610,8 +470,8 @@ function display.solveTwoBone(firstOffset,secondOffset,target,pole)
     local bend=math.sqrt(math.max(0,L1*L1-slide*slide))
     local elbow=plus(times(direction,slide),times(unit(perpendicular),bend))
     local finish=times(direction,reach)
-    local upper=pointing(l1,elbow)
-    local lower=quat.mul(qinv(upper),pointing(l2,minus(finish,elbow)))
+    local upper=quat.fromTo(l1,elbow)
+    local lower=quat.mul(upper:inverse(),quat.fromTo(l2,minus(finish,elbow)))
     return {upper=upper,lower=lower,finish=finish,elbow=elbow,clamped=d<minD or d>L1+L2}
 end
 
@@ -652,7 +512,7 @@ function Rig:lookAt(name,target,opts)
     local forward=finitePoint(opts.axis or {0,0,-1},"forward axis")
     if length(forward)<1e-7 then error("display.lookAt: forward axis cannot be zero",2) end
     if length(ray)<1e-7 then return false end
-    local rotation=pointing(forward,ray)
+    local rotation=quat.fromTo(forward,ray)
     if opts.maxTurn~=nil then
         checkNumber("lookAt maxTurn",opts.maxTurn,0)
         local ax,ay,az,aw=qget(bone.tr and bone.tr.l)
@@ -791,12 +651,10 @@ end
 
 -- ── Timelines ──────────────────────────────────────────────────────────
 
-local ease = {
-    linear = function(x) return x end,
-    ["in"] = function(x) return x * x end,
-    out = function(x) return 1 - (1 - x) * (1 - x) end,
-    inOut = function(x) return x < 0.5 and 2 * x * x or 1 - 2 * (1 - x) * (1 - x) end,
-}
+-- Timeline ease names: every `math.ease` curve, plus the original short quad names.
+local ease = {}
+for name, f in pairs(math.ease) do ease[name] = f end
+ease["in"], ease.out, ease.inOut = math.ease.inQuad, math.ease.outQuad, math.ease.inOutQuad
 
 local Timeline = {}
 Timeline.__index = Timeline

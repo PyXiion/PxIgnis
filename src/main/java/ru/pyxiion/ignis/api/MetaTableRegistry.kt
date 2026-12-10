@@ -16,6 +16,8 @@ object MetaTableRegistry {
 
     private val entries = listOf(
         Entry("vec", shared = true) { initVecMeta(it) },
+        Entry("quat", shared = true) { initQuatMeta(it) },
+        Entry("spring", shared = true) { initSpringMeta(it) },
         Entry("entity") { EntityWrap.initMeta(it) },
         Entry("player") { PlayerWrap.initMeta(it) },
         Entry("world") { WorldWrap.initMeta(it) },
@@ -42,6 +44,8 @@ object MetaTableRegistry {
     val STRUCTURE: LuaTable get() = table("structure")
     val ITEM: LuaTable get() = table("item")
     val VEC: LuaTable get() = table("vec")
+    val QUAT: LuaTable get() = table("quat")
+    val SPRING: LuaTable get() = table("spring")
     val INVENTORY: LuaTable get() = table("inventory")
     val CONTAINER: LuaTable get() = table("container")
     val SIDEBAR: LuaTable get() = table("sidebar")

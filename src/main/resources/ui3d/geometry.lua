@@ -1,6 +1,5 @@
 -- core:ui3d.geometry — internal part of core:ui3d (not public API): panel frame, ray mapping, layout and hit-test.
 -- Pure: no Minecraft objects, so it is unit tested without a server.
-local display = require "core:display"
 
 local ui = {}
 
@@ -23,7 +22,7 @@ function ui.frame(at, facing, w, h)
     return {
         o = { x = at.x, y = at.y, z = at.z },
         r = { x = c, y = 0, z = -s }, u = { x = 0, y = 1, z = 0 }, n = f.n,
-        w = w, h = h, q = display.quat.axis({ 0, 1, 0 }, f.theta),
+        w = w, h = h, q = math.quat.axis({ 0, 1, 0 }, f.theta),
     }
 end
 

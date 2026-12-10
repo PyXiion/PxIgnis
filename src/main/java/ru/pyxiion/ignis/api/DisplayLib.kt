@@ -209,16 +209,18 @@ object DisplayLib {
     // -- transform ---------------------------------------------------------------------------------------------
 
     private fun vec3(v: LuaValue, what: String): Vector3f {
+        if (v is Vector) return Vector3f(v.x.toFloat(), v.y.toFloat(), v.z.toFloat())
         val t = v.checktable()
         if (t.get("x").isnil() && t.get(1).isnil()) throw LuaError("display transform.$what: expected {x, y, z}")
         return Vector3f(num(t, "x", 1, 0.0).toFloat(), num(t, "y", 2, 0.0).toFloat(), num(t, "z", 3, 0.0).toFloat())
     }
 
     private fun quat(v: LuaValue, what: String): Quaternionf {
+        if (v is Quat) return Quaternionf(v.x.toFloat(), v.y.toFloat(), v.z.toFloat(), v.w.toFloat())
         val t = v.checktable()
         val named = !t.get("x").isnil()
         fun c(name: String, i: Int) = t.get(if (named) LuaValue.valueOf(name) else LuaValue.valueOf(i)).let {
-            if (it.isnil()) throw LuaError("display transform.$what: expected a quaternion {x, y, z, w}") else it.checkdouble().toFloat()
+            if (it.isnil()) throw LuaError("display transform.$what: expected a quaternion quat(x, y, z, w) or {x, y, z, w}") else it.checkdouble().toFloat()
         }
         return Quaternionf(c("x", 1), c("y", 2), c("z", 3), c("w", 4))
     }

@@ -14,6 +14,7 @@ import ru.pyxiion.luanova.vm2.lib.jse.JseMathLib
 import ru.pyxiion.ignis.api.LuaMcApi
 import ru.pyxiion.ignis.api.RefLib
 import ru.pyxiion.ignis.api.vecTable
+import ru.pyxiion.ignis.api.installMathExt
 import ru.pyxiion.ignis.asFunction
 import ru.pyxiion.ignis.commands.CommandRegistrar
 import ru.pyxiion.ignis.luaFunction
@@ -80,6 +81,7 @@ internal fun installStdlib(
     globals.load(StringLib())
     globals.load(CoroutineLib())
     globals.load(JseMathLib())
+    installMathExt(globals)
 
     restrictGlobals(globals)
     installFreeze(globals)

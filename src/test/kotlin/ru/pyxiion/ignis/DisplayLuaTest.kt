@@ -3,6 +3,11 @@ package ru.pyxiion.ignis
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.lib.jse.JsePlatform
+import ru.pyxiion.ignis.api.MetaTableRegistry
+import ru.pyxiion.ignis.api.initQuatMeta
+import ru.pyxiion.ignis.api.initSpringMeta
+import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.installMathExt
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
@@ -65,6 +70,10 @@ class DisplayLuaTest {
             function last(c) return c.log[#c.log] end
             """.trimIndent()
         )
+        initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
+        initSpringMeta(MetaTableRegistry.SPRING)
+        installMathExt(state.globals)
         val source = javaClass.getResource("/display.lua")!!.readText()
         state.globals.set("display", state.load(source, "display.lua").call())
     }
@@ -74,24 +83,25 @@ class DisplayLuaTest {
     @Test
     fun `quaternion and matrix math`() = run(
         """
-        local q = display.quat
+        local q = math.quat
+        local m = math.mat
         local r = q.axis({0, 1, 0}, math.pi / 2)
         near(r.y, math.sin(math.pi / 4)); near(r.w, math.cos(math.pi / 4))
         -- 90 degrees about Y maps +X to -Z
-        local m = display.mat.compose(nil, r, nil, nil)
-        local p = display.mat.apply(m, {1, 0, 0})
+        local m = math.mat.compose(nil, r, nil, nil)
+        local p = math.mat.apply(m, {1, 0, 0})
         near(p.x, 0); near(p.z, -1)
         -- mul(a, b) applies b first
         local a = q.axis({0, 1, 0}, math.pi / 2)
         local b = q.axis({1, 0, 0}, math.pi / 2)
-        local mm = display.mat.mul(display.mat.compose(nil, a), display.mat.compose(nil, b))
-        local v = display.mat.apply(mm, {0, 1, 0})   -- X90 sends +Y to +Z, then Y90 sends +Z to +X
+        local mm = math.mat.mul(math.mat.compose(nil, a), math.mat.compose(nil, b))
+        local v = math.mat.apply(mm, {0, 1, 0})   -- X90 sends +Y to +Z, then Y90 sends +Z to +X
         near(v.x, 1); near(v.y, 0); near(v.z, 0, "z")
-        local qm = display.mat.apply(display.mat.compose(nil, q.mul(a, b)), {0, 1, 0})
+        local qm = math.mat.apply(math.mat.compose(nil, q.mul(a, b)), {0, 1, 0})
         near(qm.x, 1)
         -- compose: translate * scale
-        local c = display.mat.compose({1, 2, 3}, nil, {2, 2, 2})
-        local w = display.mat.apply(c, {1, 1, 1})
+        local c = math.mat.compose({1, 2, 3}, nil, {2, 2, 2})
+        local w = math.mat.apply(c, {1, 1, 1})
         near(w.x, 3); near(w.y, 4); near(w.z, 5)
         -- euler yaw
         local e = q.euler(math.pi / 2, 0, 0)
@@ -196,7 +206,7 @@ class DisplayLuaTest {
         near(last(body).transform[4], 11); eq(last(body).interp, 4)
         near(last(head).transform[4], 11); near(last(head).transform[8], 1)
         -- rotating the parent about Y by 90 degrees swings the child offset
-        rig:transform({ l = display.quat.axis({0, 0, 1}, math.pi / 2) }, 0)
+        rig:transform({ l = math.quat.axis({0, 0, 1}, math.pi / 2) }, 0)
         near(last(head).transform[4], 0 + -1 * 1, "head x"); near(last(head).transform[8], 1 * 0 + 1 * 0 + 1 * 1 * 0 + 1)
         rig:node("head"):set({ transform = { t = {0, 2, 0} } })
         near(last(head).transform[4], -2); near(last(head).transform[8], 1)
@@ -228,6 +238,12 @@ class DisplayLuaTest {
         near(mid.l.y, math.sin(1.57 / 4), "half")
         local ending = anim:sample("head", 99)
         near(ending.l.y, math.sin(1.57 / 2))
+        -- new math.ease names work in timelines, unknown ones are rejected
+        local anim2 = display.timeline {
+            tracks = { head = { { t = 0, pos = {0, 0, 0} }, { t = 20, pos = {10, 0, 0}, ease = "outCubic" } } },
+        }
+        near(anim2:sample("head", 10).t.x, 8.75, "outCubic midpoint")
+        assert(not pcall(display.timeline, { tracks = { head = { { t = 0, ease = "nope" } } } }))
 
         local rig = display.group(world, {0, 0, 0}, { head = { kind = "item", item = "minecraft:stone" } })
         local c = cores[1]
@@ -237,7 +253,7 @@ class DisplayLuaTest {
         tick(1); eq(#c.log, n + 1); eq(last(c).interp, 4)
         tick(4); tick(4); tick(4); tick(4)
         assert(play.done, "timeline should have finished")
-        near(display.mat.apply({ table.unpack(last(c).transform) }, { 1, 0, 0 }).z, -math.sin(1.57), "final pose")
+        near(math.mat.apply({ table.unpack(last(c).transform) }, { 1, 0, 0 }).z, -math.sin(1.57), "final pose")
         local after = #c.log
         tick(10); eq(#c.log, after)
         """

@@ -313,6 +313,19 @@ class ParallelTest {
     }
 
     @Test
+    fun `quaternions are copied`() {
+        val r = run(
+            """
+            local f = async.parallel(function(q) return q * vec(1, 0, 0) end)
+            local rotated = f(math.quat.axis({0, 1, 0}, math.pi / 2))
+            _result = { rotated.x, rotated.z }
+            """.trimIndent()
+        )
+        assertEquals(0.0, r.get(1).todouble(), 1e-9)
+        assertEquals(-1.0, r.get(2).todouble(), 1e-9)
+    }
+
+    @Test
     fun `coroutines work inside a worker`() {
         val r = run(
             """

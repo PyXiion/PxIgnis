@@ -1,6 +1,11 @@
 package ru.pyxiion.ignis
 
 import ru.pyxiion.ignis.api.RefLib
+import ru.pyxiion.ignis.api.MetaTableRegistry
+import ru.pyxiion.ignis.api.initQuatMeta
+import ru.pyxiion.ignis.api.initSpringMeta
+import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.installMathExt
 import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
@@ -99,6 +104,10 @@ class Ui3dLuaTest {
             end
             """.trimIndent()
         )
+        initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
+        initSpringMeta(MetaTableRegistry.SPRING)
+        installMathExt(state.globals)
         val mods = mapOf("core:display" to "/display.lua", "core:format" to "/format.lua")
         val loaded = LuaValue.tableOf()
         state.globals.set("package_loaded", loaded)

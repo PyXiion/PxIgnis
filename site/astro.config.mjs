@@ -56,6 +56,7 @@ export default defineConfig({
             { label: "Inventory", slug: "reference/inventory-api" },
             { label: "Container", slug: "reference/container-api" },
             { label: "Vector", slug: "reference/vector-api" },
+            { label: "Math", slug: "reference/math-api" },
             { label: "Structure", slug: "reference/structure-api" },
             { label: "Sidebar", slug: "reference/sidebar-api" },
             { label: "BossBar", slug: "reference/bossbar-api" },

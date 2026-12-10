@@ -21,18 +21,11 @@ Helpers return a **handle** that forwards `set`, `moveTo`, `attach`, `detach`, `
 
 ## Math
 
-Quaternions are `{x=, y=, z=, w=}`; matrices are row-major 16-number arrays (the `transform` matrix form).
+Quaternions are [`quat(x, y, z, w)`](/reference/math-api) values (plain `{x=, y=, z=, w=}` tables work too);
+rotation, matrix and easing math lives in `math.quat`, `math.mat` and `math.ease` — see [Math](/reference/math-api).
 
 ```lua
-local q, m = display.quat, display.mat
-q.axis({0, 1, 0}, math.pi / 2)      -- rotation about an axis (any length)
-q.euler(yaw, pitch, roll)           -- radians; roll applied first, then pitch, then yaw
-q.mul(a, b)                         -- applies b first, then a
-q.slerp(a, b, t); q.identity()
-
-m.compose(t, l, s, r)               -- translate * left rotation * scale * right rotation; all optional
-m.mul(a, b); m.apply(matrix, point) -- point -> {x, y, z}
-m.from(transform)                   -- table or matrix form -> matrix
+rig:transform({t = {0, 1, 0}, l = math.quat.euler(1, 0, 0)}, 4)
 ```
 
 ## Spawning
@@ -67,7 +60,7 @@ local rig = display.group(world, pos, {
     body = { kind = "block", block = "minecraft:stone", transform = { s = 0.5 } },
     head = { kind = "item", item = "minecraft:player_head", parent = "body", transform = { t = {0, 1, 0} } },
 })
-rig:transform({ t = {0, 1, 0}, l = display.quat.euler(1, 0, 0) }, 4)  -- parent transform; children follow
+rig:transform({ t = {0, 1, 0}, l = math.quat.euler(1, 0, 0) }, 4)  -- parent transform; children follow
 rig:node("head"):set { transform = { t = {0, 2, 0} } }               -- local transform, subtree recomputed
 rig:attach(entity, offset); rig:show(player); rig:remove()
 ```
@@ -105,8 +98,10 @@ local anim = display.timeline {
 local play = display.play(rig, anim)             -- play:stop(), play.done
 ```
 
-Keyframes have `t` (ticks) and any of `pos`, `rot` (`{rx, ry, rz}` radians), `scale`; `ease` (`linear`, `in`, `out`,
-`inOut`) shapes the segment that ends at the keyframe. Tracks name rig nodes; on a single handle all tracks drive it.
+Keyframes have `t` (ticks) and any of `pos`, `rot` (`{rx, ry, rz}` radians), `scale`; `ease` is a
+[`math.ease`](/reference/math-api#easing) name (`linear`, `inQuad`, `outCubic`, ...; `in`, `out` and `inOut` name
+the quad curves) and shapes the segment that ends at the keyframe. Tracks name rig nodes; on a single handle all
+tracks drive it.
 Each update sets the pose one step ahead with `interp = step`. For a rig, rotation-only tracks keep the local translation and scale from playback start. Track targets use TRS rather than raw matrices.
 
 ## Bar

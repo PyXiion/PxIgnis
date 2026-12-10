@@ -52,7 +52,7 @@ One flat table, the same for `world:display` and `h:set`. A property of another 
 
 | Key | Type | Notes |
 |---|---|---|
-| `transform` | `{t = {x,y,z}, l = quat, s = number or {x,y,z}, r = quat}` or 16 numbers | Translation, left rotation, scale, right rotation. A matrix is row-major with translation in elements 4, 8, 12. A quat is `{x=,y=,z=,w=}` or `{x,y,z,w}` |
+| `transform` | `{t = {x,y,z}, l = quat, s = number or {x,y,z}, r = quat}` or 16 numbers | Translation, left rotation, scale, right rotation. A matrix is row-major with translation in elements 4, 8, 12. A quat is a [`quat()`](/reference/math-api#quaternions) value or a plain `{x=,y=,z=,w=}` / `{x,y,z,w}` table |
 | `interp` | ticks | Time the client takes to reach a changed transform (and opacity, background, shadow). Default **0**. Every transform *change* restarts the interpolation; setting an identical transform sends nothing |
 | `teleport` | 0..59 | Smoothing of `moveTo`. Default 0 |
 | `billboard` | `fixed`, `vertical`, `horizontal`, `center` | Default `fixed` |

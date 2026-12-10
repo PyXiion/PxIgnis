@@ -5,6 +5,7 @@ import ru.pyxiion.luanova.vm2.LuaError
 import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.ignis.api.Vector
+import ru.pyxiion.ignis.api.Quat
 import ru.pyxiion.ignis.asObject
 import ru.pyxiion.ignis.forEach
 import ru.pyxiion.ignis.sandbox.PackageEnv
@@ -98,6 +99,7 @@ internal class Snapshotter(
 
     private fun userdata(v: LuaValue, path: String): Snap {
         if (v is Vector) return Vec(v.x, v.y, v.z)
+        if (v is Quat) return QuatSnap(v.x, v.y, v.z, v.w)
         v.asObject<SharedObject>()?.let { return Shared(it) }
         unfit(op, path, "userdata")
     }

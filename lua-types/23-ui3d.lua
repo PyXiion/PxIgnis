@@ -140,7 +140,7 @@ function Ui3dPanel:remove() end
 ---@field n Vec3Like
 ---@field w number
 ---@field h number
----@field q table                  -- rotation quaternion of the displays (`display.quat`)
+---@field q Quat|QuatLike        -- rotation quaternion of the displays (`math.quat`)
 
 ---A laid-out widget tree node (`ui.layout` sets `rect`).
 ---@class Ui3dLayoutNode

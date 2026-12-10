@@ -101,3 +101,8 @@ local div     = a / 2         -- vec(0.5, 1, 1.5)
 local neg     = -a            -- vec(-1, -2, -3)
 print(tostring(a))            -- "(1, 2, 3)"
 ```
+
+## Plain tables
+
+Vector methods work on `vec` values. [`math.vec`](/reference/math-api#mathvec) takes plain `{x, y, z}` tables
+and returns vecs, for values that come back as tables (transform samples, matrix results).

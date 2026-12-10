@@ -7,6 +7,7 @@ implementation for dispatch timing and edge cases. Keep the stubs, reference, an
 |---|---|---|
 | Events | [Events](../site/src/content/docs/reference/events.md) | [`EventCatalog.kt`](../src/main/java/ru/pyxiion/ignis/events/EventCatalog.kt), [`GameEvents.kt`](../src/main/java/ru/pyxiion/ignis/events/GameEvents.kt) |
 | `mc.*` | [`mc` API](../site/src/content/docs/reference/mc-api.md) | [`LuaMcApi.kt`](../src/main/java/ru/pyxiion/ignis/api/LuaMcApi.kt) |
+| Math (quaternions, matrices, easing, springs) | [Math](../site/src/content/docs/reference/math-api.md) | [`Quat.kt`](../src/main/java/ru/pyxiion/ignis/api/Quat.kt), [`MathExt.kt`](../src/main/java/ru/pyxiion/ignis/api/MathExt.kt) |
 | Commands | [Commands](../site/src/content/docs/reference/commands-api.md) | [`CommandSpec.kt`](../src/main/java/ru/pyxiion/ignis/commands/CommandSpec.kt), [`CommandSyntax.kt`](../src/main/java/ru/pyxiion/ignis/commands/CommandSyntax.kt), [`CommandRegistrar.kt`](../src/main/java/ru/pyxiion/ignis/commands/CommandRegistrar.kt) |
 | Structures | [Structures](../site/src/content/docs/reference/structure-api.md) | [`StructureWrap.kt`](../src/main/java/ru/pyxiion/ignis/api/wrapper/StructureWrap.kt), [`StructureCapture.kt`](../src/main/java/ru/pyxiion/ignis/api/util/StructureCapture.kt) |
 | Dialogs | [`core:dialog`](../site/src/content/docs/libraries/dialog.md) | [`dialog.lua`](../src/main/resources/dialog.lua), [`DialogApi.kt`](../src/main/java/ru/pyxiion/ignis/api/DialogApi.kt) |

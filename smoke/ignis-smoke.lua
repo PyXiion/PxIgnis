@@ -508,7 +508,7 @@ local function displayPhase(w, mob)
             body = { kind = "block", block = "minecraft:stone", transform = { s = 0.5 } },
             head = { kind = "item", item = "minecraft:stone", parent = "body", transform = { t = { 0, 1, 0 } } },
         })
-        rig:transform({ t = { 0, 1, 0 }, l = display.quat.euler(1, 0, 0) }, 4)
+        rig:transform({ t = { 0, 1, 0 }, l = math.quat.euler(1, 0, 0) }, 4)
         rig:node("head"):set { transform = { t = { 0, 2, 0 } } }
         rig:attach(mob, vec(0, 1, 0))
         rig:detach()
@@ -794,6 +794,19 @@ mc.on("server_start", function()
     end)
     step("vector: unknown field", function() local v = vec(1, 2, 3); assert(fails(function() v.w = 1 end)) end)
     step("vector: eq", function() assert(vec(1, 2, 3) == vec(1, 2, 3)); assert(vec(1, 2, 3) ~= vec(4, 5, 6)) end)
+    step("math: quat operators and math.* helpers", function()
+        local r = math.quat.axis({ 0, 1, 0 }, math.pi / 2)
+        assert(math.abs((r * vec(1, 0, 0)).z + 1) < 1e-9, "quat * vec")
+        assert(quat(1, 2, 3, 4).w == 4 and math.quat.mul({1, 0, 0, 0}, quat(0, 0, 0, 1)) == quat(1, 0, 0, 0))
+        assert(math.abs(math.quat.slerp(math.quat.identity(), r, 0.5).y - math.sin(math.pi / 8)) < 1e-9)
+        assert(math.abs(math.lerp(2, 4, 0.25) - 2.5) < 1e-9 and math.ease.outQuad(0.5) == 0.75)
+        local s = math.spring(0, { target = 1 })
+        for _ = 1, 100 do s:update(0.05) end
+        assert(math.abs(s.value - 1) < 1e-3, "spring settles: " .. s.value)
+        local d = w:display("block", vec(0, 96, 0), { block = "minecraft:stone", viewers = "manual",
+            transform = { t = vec(0, 1, 0), l = quat(0, 0, 0, 1), r = math.quat.euler(0.2, 0, 0) } })
+        d:remove()
+    end)
 
     -- 7. песочница
     step("sandbox: string.dump", function() assert(string.dump == nil) end)
