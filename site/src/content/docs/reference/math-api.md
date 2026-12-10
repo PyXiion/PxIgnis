@@ -16,15 +16,17 @@ local tip = turn * vec(1, 0, 0)   -- (0, 0, -1)
 `quat(x, y, z, w)` creates a quaternion value. The constructor does not normalize.
 Quaternions also appear as plain `{x=, y=, z=, w=}` tables and `{x, y, z, w}` arrays.
 Every function that takes a quaternion accepts both forms and returns a `quat()` value.
+In `async.parallel` workers, reach nested helpers through their tables (`math.quat`, `math.ease`):
+capturing an individual nested function such as `local axis = math.quat.axis` cannot cross threads.
 
 Properties: `q.x`, `q.y`, `q.z`, `q.w` (read/write numbers). Metatable name: `"quat"`.
 
 | Operation | Meaning |
 |---|---|
-| `q1 == q2` | all components equal |
+| `a * b` | Hamilton product; applies `b` first, then `a` |
 | `q * v` | `v` rotated by `q` (a `vec` comes back) |
 | `-q` | negated components |
-| `q1 == q2` | all components equal (a plain table compares equal too) |
+| `q1 == q2` | all components equal |
 | `tostring(q)` | `"(x,y,z,w)"` |
 
 ### `q:length()` / `q:lengthSq()`

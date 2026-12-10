@@ -8,6 +8,7 @@ import ru.pyxiion.luanova.vm2.Varargs
 import ru.pyxiion.ignis.api.AsyncLib
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.initQuatMeta
 import ru.pyxiion.ignis.runtime.installStdlib
 import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.ignis.storage.JsonBackend
@@ -66,8 +67,9 @@ class ParallelTest {
     }
 
     @BeforeTest
-    fun vecMeta() {
+    fun metas() {
         initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
     }
 
     /** Runs [script] as a coroutine to completion and returns the global `_result` table. */
