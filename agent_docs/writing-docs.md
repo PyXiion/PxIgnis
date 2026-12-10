@@ -13,7 +13,9 @@ Read this before you write or edit any doc. Write for a script author who wants 
 
 - Show one idea per example, using a realistic case: hp, balance, sidebar.
 - Make each example run as written, show its result in a trailing comment, and keep setup short.
-- Check each Lua snippet with `lua5.2 -e 'assert(loadfile("snippet.lua"))'`. Snippets that use the API also go through LuaLS against `lua-types/`, as `site/tutorial/test.sh` does.
+- Check runnable Lua snippets with `lua5.2 -e 'assert(loadfile("snippet.lua"))'`. For API snippets, also run
+  `lua-language-server --check <workspace>` with `runtime.version` set to `Lua 5.2` and `workspace.library`
+  pointing to the repository's `lua-types/` directory in `.luarc.json`.
 
 ```lua
 local ref = require "core:ref"

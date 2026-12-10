@@ -11,7 +11,7 @@ config and internals are allowed and expected whenever they make the design simp
 
 - Do not add compatibility shims, deprecated aliases or migration layers. Remove the old path.
 - Change every caller in the same commit: built-in Lua modules (`src/main/resources/*.lua`), demo scripts, tests,
-  `agent_docs/`, site docs.
+  `lua-types/`, `agent_docs/`, site docs.
 - List each break under "Breaking" in `site/src/content/docs/changelog.md`.
 
 ## Build & test
@@ -58,11 +58,10 @@ config and internals are allowed and expected whenever they make the design simp
 - `luaj` numbers: `LuaString.isint()` / `isnumber()` are true for numeric strings, and `LuaNumber.isstring()` is true.
   Branch on `type()` when the distinction matters.
 - `ItemStackWrap.wrap()` holds the live stack; `ItemStackWrap.unwrap()` returns a copy.
-- Events: built-in names live in `events/EventCatalog.kt` (`GlobalEvents`, `RegionEvents`); Minecraft callbacks
-  post them through `events/GameEvents.kt` (mixins call its `@JvmStatic` functions). Handlers get one event table
-  `e` (fields set with `rawset`, `e:cancel()` from a shared metatable). `EventBus.on`/`emit` accept a built-in name of
-  the bus's catalog or a namespaced custom name `ns:name` and throw on anything else. Adding an event = `EventDef` +
-  a `GameEvents` function + `lua-types/19-events.lua` + `site/.../reference/events.md`. Design: `docs/events.md`.
+- Built-in events live in `events/EventCatalog.kt` and get one event table `e`. Vanilla callbacks dispatch through
+  `events/GameEvents.kt`; use `rawset` for fields and the shared metatable for `e:cancel()`. `on` accepts built-in
+  and namespaced custom names; `emit` accepts custom names only. Update `lua-types/19-events.lua` and
+  `site/src/content/docs/reference/events.md` when changing the event API. Design: `docs/events.md`.
 - Script errors/warnings go through `runtime/ScriptErrors` (log + chat to `px.ignis.prompt_errors`, rate-limited),
   not `logger` directly.
 
@@ -83,14 +82,13 @@ Bump `mod_version` in `gradle.properties` and the badge in `README.md`, add the 
 **Never commit a version bump or changelog entry without user review.** Stage the files and stop.
 CI (`.github/workflows/build.yml`) builds both targets and publishes to Modrinth on tag push.
 
-## Tutorial
+## Lua examples
 
-`site/src/content/docs/tutorial/` is a step-by-step arena minigame; its code is in `site/tutorial/arena/`
-(one checkpoint file per chapter) and is checked by `site/tutorial/test.sh` (snippets match checkpoints,
-LuaLS against `lua-types/`, a fake-API game run). API changes that touch it must keep that script green.
+Check Lua examples against `lua-types/` with the Lua 5.2 parser and LuaLS. See
+[`agent_docs/writing-docs.md`](agent_docs/writing-docs.md#examples).
 
 ## More
 
 - Lua environment, globals, built-in modules: `agent_docs/lua.md`
-- Events, `mc.*`, command syntax: `agent_docs/api.md`
+- Events, commands, dialogs and API entry points: `agent_docs/api.md`
 - Design rationale (why, not what): `docs/`
