@@ -75,6 +75,26 @@ rig:attach(entity, offset); rig:show(player); rig:remove()
 A node's matrix is `rig * parent chain * local`, computed in Lua and sent as a matrix. `kind` is `item`, `block` or
 `text`; every other key is a display property. Unknown parents and cycles are errors.
 
+### Pose a skeleton
+
+Use one display per rigid part. Author the part relative to its joint, and put the joint offset in its node's local transform. Use `rig:pose` to change several joints in one update. The rig validates the affected transforms before it submits one matrix per affected display.
+
+```lua
+-- leg_l -> shin_l -> boot_l are direct parents in actor.
+local ankle = actor:toWorld("boot_l", {0, 0, 0})
+ankle.z = ankle.z + 0.10
+local knee = actor:toWorld("body", {-.13, -.44, -1})
+local plan = actor:twoBone("leg_l", "shin_l", "boot_l", ankle, {pole=knee, plan=true})
+actor:pose(plan.pose, 2)  -- reaches for the new ankle point
+```
+
+- `rig:toWorld(node, point)` and `rig:toLocal(node, point)` convert points between a joint and the world. Pass `nil` for the whole rig. They describe the server's pose, not the client's interpolated rendering.
+- `rig:twoBone(upper, lower, tip, target, opts?)` takes a world target and optional world pole. It reports `tip` and `clamped`. Use a direct chain with nonzero local offsets, unit scales, and no right rotations. The solve does not change the tip's local orientation.
+- `rig:lookAt(node, target, opts?)` turns a local axis toward a world point. Use `axis` for the asset's forward direction and `maxTurn` to limit the change in radians.
+- `display.solveTwoBone(a, b, target, pole?)` solves the same chain without touching a rig. Express all four vectors in the frame of the upper socket.
+
+Set the entire rig's placement with `rig:moveTo`. Attachment or individual node movement invalidates the shared world frame until you detach and move the entire rig again. Keep an animated IK pole off the link axis to avoid changing the bend side.
+
 ## Timelines
 
 ```lua
@@ -87,7 +107,7 @@ local play = display.play(rig, anim)             -- play:stop(), play.done
 
 Keyframes have `t` (ticks) and any of `pos`, `rot` (`{rx, ry, rz}` radians), `scale`; `ease` (`linear`, `in`, `out`,
 `inOut`) shapes the segment that ends at the keyframe. Tracks name rig nodes; on a single handle all tracks drive it.
-Each update sets the pose one step ahead with `interp = step`.
+Each update sets the pose one step ahead with `interp = step`. For a rig, rotation-only tracks keep the local translation and scale from playback start. Track targets use TRS rather than raw matrices.
 
 ## Bar
 

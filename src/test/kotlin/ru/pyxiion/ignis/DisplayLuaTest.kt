@@ -36,7 +36,11 @@ class DisplayLuaTest {
             Core = {}
             Core.__index = Core
             function Core:set(p) self.log[#self.log + 1] = p; for k, v in pairs(p) do self.props[k] = v end end
-            function Core:moveTo(pos, yaw, pitch) self.moved = { pos, yaw, pitch } end
+            function Core:moveTo(pos, yaw, pitch)
+                self.moved = { pos, yaw, pitch }
+                self.pos = {x=pos.x or pos[1],y=pos.y or pos[2],z=pos.z or pos[3]}
+                self.yaw,self.pitch=yaw or self.yaw,pitch or self.pitch
+            end
             function Core:attach(e, off) self.attached = { e, off } end
             function Core:detach() self.attached = nil end
             function Core:show(p) self.shown = p end
@@ -48,7 +52,8 @@ class DisplayLuaTest {
             cores = {}
             world = {
                 display = function(_, kind, pos, props)
-                    local c = setmetatable({ kind = kind, pos = pos, props = {}, log = {}, valid = true, id = #cores + 1 }, Core)
+                    local c = setmetatable({ kind = kind, pos = {x=pos.x or pos[1],y=pos.y or pos[2],z=pos.z or pos[3]},
+                        yaw=0, pitch=0, props = {}, log = {}, valid = true, id = #cores + 1 }, Core)
                     for k, v in pairs(props or {}) do c.props[k] = v end
                     cores[#cores + 1] = c
                     return c
@@ -275,4 +280,99 @@ class DisplayLuaTest {
         eq(fg.valid, false)
         """
     ).let {}
+
+    @Test
+    fun `world bone conversion includes shared placement and rig solver uses it`() = run(
+        """
+        local r=display.group(world,{0,0,0},{
+            hip={kind="item"}, thigh={kind="item",parent="hip",transform={t={.13,-.44,0}}},
+            shin={kind="item",parent="thigh",transform={t={0,-.25,0}}},
+            boot={kind="item",parent="shin",transform={t={0,-.25,0}}}
+        })
+        r:moveTo({512,141,-22},90,0)
+        local basis=r:toWorld(nil,{1,0,0})
+        near(basis.x,512); near(basis.y,141); near(basis.z,-21)
+        r:transform({s=1e-5},0)
+        local red=r:toLocal("thigh",r:toWorld("thigh",{.1,.2,.3}))
+        near(red.x,.1); near(red.y,.2); near(red.z,.3)
+        r:transform({},0)
+        local target=r:toWorld("hip",{.19,-.74,-.2})
+        local pole=r:toWorld("hip",{.13,-.44,-1})
+        local plan=r:twoBone("thigh","shin","boot",target,{pole=pole,plan=true})
+        eq(plan.clamped,false)
+        local before=#r:node("boot").h.log
+        r:pose(plan.pose,2)
+        eq(#r:node("boot").h.log,before+1)
+        local result=r:toWorld("boot",{0,0,0})
+        near(result.x,target.x); near(result.y,target.y); near(result.z,target.z)
+        """
+    ).let {}
+
+    @Test
+    fun `rotation only timeline keeps bind offsets and stopped callbacks cannot move bones`() = run(
+        """
+        local r=display.group(world,{512,141,0},{
+            hip={kind="item"}, leg={kind="item",parent="hip",transform={t={.13,-.44,0},s=.5}},
+            boot={kind="item",parent="leg",transform={t={0,-.25,0}}}
+        })
+        eq(pcall(display.timeline,{length=0/0,tracks={}}),false)
+        eq(pcall(display.timeline,{length=math.huge,tracks={}}),false)
+        local before=r:toWorld("leg",{0,0,0})
+        local boot=r:toWorld("boot",{0,0,0})
+        local timeline=display.timeline { step=2, tracks={leg={
+            {t=0,rot={0,0,0}}, {t=6,rot={.9,0,0}}
+        }}}
+        local handle=display.play(r,timeline)
+        tick(2)
+        local after=r:toWorld("leg",{0,0,0})
+        near(after.x,before.x); near(after.y,before.y); near(after.z,before.z)
+        local nextBoot=r:toWorld("boot",{0,0,0})
+        assert(math.abs(nextBoot.z-boot.z)>.01)
+        local latest=mc.tasks[mc.n].cb
+        local n=#r:node("boot").h.log
+        handle:stop()
+        latest()
+        eq(#r:node("boot").h.log,n)
+        """
+    ).let {}
+
+    @Test
+    fun `rig rejects invalid schema before spawn and invalid poses before submitting`() = run(
+        """
+        local n = #cores
+        local ok = pcall(display.group, world, {x=0,y=0,z=0}, {a={kind="item"},b={kind="wrong"}})
+        eq(ok, false)
+        eq(#cores, n)
+        local r = display.group(world, {x=0,y=0,z=0}, {a={kind="item"},b={kind="item",parent="a"}})
+        r:pose({b={t={3,0,0}}},0)
+        local a,b = r:node("a").h,r:node("b").h
+        local na,nb=#a.log,#b.log
+        local origin={0,0,0}
+        eq(pcall(r.pose,r,{a={s=1e38},b={t={5,0,0}}},0),false)
+        eq(pcall(r.transform,r,{s=1e39},0),false)
+        eq(pcall(r.node(r,"a").set,r:node("a"),{transform={s=1e39}}),false)
+        eq(pcall(r.node(r,"a").set,r:node("a"),{brightness=11,transform={[16]=1}}),false)
+        eq(pcall(r.pose,r,{a={1,0,0,3,0,1,0,0,0,0,1,0,0,0,0}},0),false)
+        eq(#a.log,na);eq(#b.log,nb)
+        near(r:toWorld("b",origin).x,3)
+        r:transform({t={2,0,0}},0)
+        eq(#a.log,na+1);eq(#b.log,nb+1)
+        near(r:toWorld("b",origin).x,5)
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `two bone aiming stays accurate near a straight line`() = run(
+        """
+        local r=display.group(world,{x=0,y=0,z=0},{
+            a={kind="item"},
+            b={kind="item",parent="a",transform={t={0,-.25,0}}},
+            c={kind="item",parent="b",transform={t={0,-.25,0}}},
+        })
+        r:twoBone("a","b","c",{.00001,-.5,0},{1,0,0})
+        local tip=r:toWorld("c",{0,0,0})
+        assert(math.abs(tip.x-.00001)<1e-10, "small nonzero swing must reach target")
+        assert(math.abs(tip.y+.5)<1e-8, "extension is effectively unchanged")
+        """.trimIndent(),
+    )
 }
