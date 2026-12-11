@@ -3,14 +3,16 @@ title: Connection Dialogs
 description: Use pre-join dialogs for applications, join challenges, character creation, staff mode, invites, and season resets.
 ---
 
-These scripts use [`player.connect`](/reference/events#event-reference) and [`core:dialog`](/libraries/dialog#before-joining-the-world).
-Try each example in its own `.lua` file under `config/ignis/`. If you combine them, choose the first dialog in one
-handler and open the next screen from a button callback.
+Use [`player.connect`](/reference/events#event-reference) to ask for a decision before a player enters the world.
+To try an example, save it as `config/ignis/join.lua`, run `/ignis reload`, and reconnect.
+
+To combine examples, choose the first dialog in one handler and open the next one from a button callback.
 
 ## Whitelist applications
 
-Leave the vanilla whitelist disabled. Minecraft checks it before configuration, so an unlisted player is disconnected
-before the application can open. Use online mode if approvals should follow authenticated Minecraft accounts.
+Let players apply from the connection screen and approve them while they’re offline. Disable the vanilla whitelist
+so applicants can reach the form. Minecraft checks that list before `player.connect` runs. Use online mode to tie
+approvals to authenticated accounts.
 
 ```lua
 local dialog = require "core:dialog"
@@ -167,8 +169,8 @@ end)
 
 ## Staff mode
 
-Replace the example UUID with a moderator's authenticated account UUID. Each moderator chooses Survival or Spectator
-for the current session. The join handler applies the choice once the player exists.
+Let moderators choose between playing in Survival and watching in Spectator each time they join. Put their account UUIDs
+in `moderators` and run the server in online mode. Other players join without a prompt.
 
 ```lua
 local dialog = require "core:dialog"
@@ -205,8 +207,10 @@ end)
 
 ## One-use invites
 
-Use online mode and disable the vanilla whitelist so invitees can reach the prompt. From the server console, run
-`issuejoininvite <code>` with a long, random code of up to 64 characters. Share it privately with one invitee.
+Give each invitee a long, random code of up to 64 ASCII characters. Run `issuejoininvite <code>` in the server console
+to issue it. Keep online mode enabled and the vanilla whitelist disabled so invitees can reach the prompt.
+
+The first account to redeem a code can rejoin without entering it again.
 
 ```lua
 local dialog = require "core:dialog"
@@ -253,8 +257,9 @@ end)
 
 ## Choose a town after a world reset
 
-Set the coordinates to safe arrival points in your overworld. Keep PxIgnis storage across the reset and change
-`season` when the replacement world opens. Each player then chooses a town on their first connection that season.
+After a world reset, let players choose where to start. Set `arrivals` to safe coordinates in the replacement overworld.
+Keep PxIgnis storage across resets and increase `season` each time. Players choose a town once per season and keep their
+saved position on later joins.
 
 ```lua
 local dialog = require "core:dialog"
