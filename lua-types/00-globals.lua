@@ -23,6 +23,7 @@
 ---| 'server_start'
 ---| 'server_stop'
 ---| 'tick'             # every server tick
+---| 'player.connect'   # cancellable: a client in configuration, before it has a player
 ---| 'player.login'     # cancellable: e:cancel("kick message")
 ---| 'player.join'
 ---| 'player.leave'

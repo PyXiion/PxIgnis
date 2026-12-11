@@ -40,8 +40,8 @@ spec before the handler runs (text length, number range and step, option ids, bo
 unknown keys). A click that does not match is dropped and reported with `mc.warn`.
 
 The packet carries no player, and vanilla's `MinecraftServer.handleCustomClickAction` receives none, so the event is
-raised from a mixin on the game-phase packet listener (after the packet has moved to the server thread). Configuration-
-phase dialogs are not supported.
+raised from a mixin on the game-phase packet listener after the packet has moved to the server thread. The same mixin
+routes configuration clicks to the active connection gate.
 
 ## Why not `run_command`
 
@@ -64,6 +64,99 @@ client; the library only learns about it from the `exit_action`.
 
 The Lua state is rebuilt on a reload and the library state with it. `uninit` closes the open dialogs and calls `onClose`
 with `"reload"`, so no button of the old state stays clickable. `player.leave` clears the player's state.
+
+## Before joining the world
+
+`player.connect` runs during Minecraft configuration, before the world loads. Choose a dialog in the
+event handler using the connecting profile and your script's state.
+
+```lua
+local dialog = require "core:dialog"
+
+mc.data.applications = mc.data.applications or {}
+
+mc.on("player.connect", function(e)
+    local conn = e.connection
+    local application = mc.data.applications[conn.uuid]
+
+    if application and application.status == "pending" then
+        e:cancel("Your application is awaiting review.")
+    elseif application and application.status == "approved" then
+        return -- Configuration continues without a dialog.
+    else
+        dialog.show(conn, {
+            title = "Apply to join",
+            inputs = { dialog.text("intro", "Tell us about yourself") },
+            buttons = {
+                dialog.button("Submit", function(conn, values)
+                    mc.data.applications[conn.uuid] = {
+                        name = conn.name,
+                        intro = values.intro,
+                        status = "pending",
+                    }
+                    conn:kick("Application submitted. Reconnect after approval.")
+                end),
+            },
+        })
+    end
+end)
+```
+
+An admin can approve the application in `mc.data.applications` while the applicant is offline. This flow uses a
+script-managed allowlist. Leave the vanilla whitelist disabled for applicants to reach the event. Both supported
+Minecraft versions call `canPlayerLogin` before configuration and again when configuration finishes.
+
+### `mc.on("player.connect", fn, opts?)`
+
+Runs once per connection on the server thread. The event exposes `e.connection` and uses the normal event priorities
+and `e:cancel(reason)`. Returning without selecting a dialog lets Minecraft continue configuration.
+
+| Connection field | Value |
+|---|---|
+| `uuid`, `name` | Login profile identity |
+| `locale` | Client language, such as `"en_us"` |
+| `data` | The UUID's persistent player data, available for the lifetime of the gate |
+
+Online mode authenticates the account behind the UUID. Offline mode derives the UUID from the supplied name, which
+any client can claim. For a shared access password, prompt on every connection and compare the submitted value with
+the server-side secret in the button handler. Kick on mismatch. A successful handler can return normally to admit
+that connection.
+
+### `dialog.show(connection, spec)`
+
+Selects a dialog for this connection using the usual `core:dialog` spec. During event dispatch, the first successful
+selection wins in event priority order. This overload returns `true` when it selects a dialog and `false` when another
+handler already selected one. The server sends the selection after dispatch so cancellation takes precedence.
+
+Button callbacks receive `(connection, values)`. A successful callback resumes configuration when the button closes
+the dialog. `after = "keep"` leaves it active. The client waits for the server to validate each click before closing.
+A button callback can call `dialog.show(connection, nextSpec)` to keep configuration paused on a follow-up.
+Selection and follow-ups happen synchronously inside their callbacks.
+
+Use at least one server button made with `dialog.button`. Command buttons need an in-world player. Link and copy
+buttons run on the client and leave the gate active.
+
+### `connection:kick(reason)`
+
+Disconnects a connection held by a dialog. Use it in a button callback when the submitted answer requires rejection.
+
+Escape, timeout, a handler error, or script reload disconnects a connection held by a dialog. A two-minute deadline
+starts when the first dialog is sent and covers the whole flow. A malformed, duplicate, or stale client reply cannot
+finish the task. The connection and its callbacks expire once configuration resumes or the client disconnects.
+
+### Configuration task
+
+Append one task synchronously at the end of `addOptionalTasks`, ahead of spawn preparation. Dispatch the event and
+send the selected dialog on the server thread when the task starts. Configuration waits while a dialog is active.
+
+Route configuration clicks by connection and active dialog token. Reuse the library's spec encoder and input checks.
+Keep the gate bound to the configuration listener so a reconnect with the same UUID cannot act on an earlier screen.
+
+When rejecting an active dialog, clear it and wait for a pong before disconnecting. The client processes the clear
+before answering the ping. This restores the screen that handles disconnection. A missing pong expires after two seconds.
+
+Verify the event and both admission paths with a real client on each target. The client should see the prompt before
+spawn, stay outside the world until it answers, and return to the disconnect screen when rejected.
 
 ## Pause menu
 

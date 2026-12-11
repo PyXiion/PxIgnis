@@ -5,6 +5,9 @@ description: A persistent player whitelist implemented in Lua.
 
 This example implements a server whitelist using [`mc.data`](/reference/storage), command suggestions, and the cancellable `player.login` event.
 
+For a whitelist that lets unknown players apply from the connection screen, see
+[whitelist applications](/examples/connection-dialogs#whitelist-applications).
+
 Save this as `config/ignis/whitelist.lua`:
 
 ```lua

@@ -19,6 +19,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class StorageTest {
@@ -120,6 +122,24 @@ class StorageTest {
     }
 
     // ── manager ────────────────────────────────────────────────────
+
+    @Test
+    fun `pending connections share player data and the last offline release saves and unloads it`() {
+        val manager = StorageManager(JsonBackend(tempDir()))
+        val first = manager.retainPlayerData("u")
+        val second = manager.retainPlayerData("u")
+        assertSame(first, second)
+
+        manager.removePlayerData("u") // A playing session for the same UUID disconnected.
+        manager.releasePlayerData("u", online = false)
+        assertSame(first, manager.getPlayerData("u"))
+
+        second.set("accepted", LuaValue.TRUE)
+        manager.releasePlayerData("u", online = false)
+        val reopened = manager.getPlayerData("u")
+        assertNotSame(first, reopened)
+        assertTrue(reopened.get("accepted").toboolean())
+    }
 
     @Test
     fun `data survives save and reload`() {

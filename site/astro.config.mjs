@@ -105,6 +105,7 @@ export default defineConfig({
             { label: "Events", slug: "examples/events" },
             { label: "Persistence", slug: "examples/persistence" },
             { label: "Whitelist", slug: "examples/whitelist" },
+            { label: "Connection Dialogs", slug: "examples/connection-dialogs" },
           ],
         },
         {

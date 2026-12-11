@@ -22,7 +22,7 @@ Every event table has:
 | `e.name`        | The event name, e.g. `"block.break"`                                        |
 | `e.cancellable` | Whether the event can be cancelled                                          |
 | `e.cancelled`   | `true` once a handler cancelled it                                          |
-| `e:cancel(reason?)` | Cancels the event. For `player.login` the reason is the kick message    |
+| `e:cancel(reason?)` | Cancels the event. For `player.connect` and `player.login` the reason is the kick message |
 
 plus the fields of the event, listed [below](#event-reference).
 
@@ -86,6 +86,7 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 | `server_start`           | —                                                                                             |   |
 | `server_stop`            | —                                                                                             |   |
 | `tick`                   | —                                                                                             |   |
+| `player.connect`         | `connection`                                                                                  | ✅ |
 | `player.login`           | `player`                                                                                      | ✅ |
 | `player.join`            | `player`                                                                                      |   |
 | `player.leave`           | `player`                                                                                      |   |
@@ -116,6 +117,8 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 
 - **player** — a [Player](/reference/player-api). On `entity.*` events, `e.player` is set (to the same object as
   `e.entity`) only when the entity is a player: `if e.player then ... end`.
+- **connection** — the pending connection, with `uuid`, `name`, `locale`, and persistent player `data`. In online
+  mode the UUID identifies the authenticated account. In offline mode it derives from the supplied name.
 - **entity**, **target**, **attacker** — [entities](/reference/entity-api); `attacker` is `nil` for damage without an
   attacker (fall, fire, ...).
 - **source** — the damage type: the last segment of its registry ID, e.g. `"player_attack"`, `"fall"`, `"in_fire"`.
@@ -138,8 +141,10 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 
 ### Notes
 
-- `player.login` runs while the player is connecting. Cancel it to refuse the connection; `e:cancel("reason")` sets
-  the kick message. For messages, sidebars and the like use `player.join`.
+- `player.connect` runs once in configuration, after Minecraft's initial admission checks and before the world loads.
+  Cancel to disconnect, or select a [pre-join dialog](/libraries/dialog#before-joining-the-world) in the handler.
+- `player.login` runs when the play connection initializes. Cancel it to refuse the connection with a kick message.
+  Use `player.join` for messages and sidebars after the player enters the world.
 - `block.place` fires once per placement and only when the held item is a block item: `pos` is where the block goes
   (not the block that was clicked) and `block` is the block that is placed. Cancelling prevents the placement.
 - `player.pickup` fires once per pickup attempt, after the pickup delay has passed.

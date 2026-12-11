@@ -29,6 +29,7 @@ object MetaTableRegistry {
         Entry("region") { RegionWrap.initMeta(it) },
         Entry("bossbar") { BossBarWrapper.initMeta(it) },
         Entry("display") { DisplayWrap.initMeta(it) },
+        Entry("connection") { ConnectionWrap.initMeta(it) },
     )
 
     private val byName: Map<String, Entry> = entries.associateBy { it.name }
@@ -49,6 +50,7 @@ object MetaTableRegistry {
     val REGION: LuaTable get() = table("region")
     val BOSS_BAR: LuaTable get() = table("bossbar")
     val DISPLAY: LuaTable get() = table("display")
+    val CONNECTION: LuaTable get() = table("connection")
 
     /** Builds every table first and assigns them together, so a failing fill leaves the previous tables intact. */
     fun init() {

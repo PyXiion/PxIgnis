@@ -18,6 +18,7 @@ import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.ignis.EventBus
 import ru.pyxiion.ignis.EventResult
 import ru.pyxiion.ignis.PxIgnis
+import ru.pyxiion.ignis.api.ConnectGate
 import ru.pyxiion.ignis.api.DialogApi
 import ru.pyxiion.ignis.api.Vector
 import ru.pyxiion.ignis.api.util.Slots
@@ -56,6 +57,11 @@ object GameEvents {
     }
 
     // --- player ---------------------------------------------------------------------------------------------
+
+    /** `player.connect`: a client in configuration, before it has a player. */
+    fun connect(gate: ConnectGate): EventResult = post("player.connect") {
+        it["connection"] = gate.wrapper ?: LuaValue.NIL
+    }
 
     /** `player.login`: returns the kick message, or null when the player may join. */
     fun login(player: ServerPlayer): String? {

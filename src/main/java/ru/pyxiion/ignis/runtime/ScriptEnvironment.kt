@@ -102,6 +102,10 @@ class ScriptEnvironment(private val vfs: Vfs, private val workbench: Workbench? 
     val luaState: LuaState get() = _state!!
     val luaStateOrNull: LuaState? get() = _state
 
+    /** Bumped by every [rebuild]: a gate captured before a reload is stale and must not act. */
+    var generation: Long = 0
+        private set
+
     /** The `core:ref` of the current state. */
     var refs: RefLib = newRefs()
         private set
@@ -109,6 +113,7 @@ class ScriptEnvironment(private val vfs: Vfs, private val workbench: Workbench? 
     private fun newRefs() = RefLib()
 
     fun rebuild(api: LuaMcApi, commandRegistrar: CommandRegistrar, plugins: PluginManager, packages: PackagePlan): LuaState {
+        generation++
         val state = LuaState.builder()
             .checkpointHandler(ScriptWatchdog::checkpoint)
             .build()

@@ -14,19 +14,36 @@ class StorageManager(private val backend: JsonBackend) {
     private class Entry(val table: LuaTable, var lastSaved: JsonObject)
 
     private val entries = HashMap<String, Entry>()
+    private val configuringPlayers = HashMap<String, Int>()
 
     fun getPlayerData(uuid: String): LuaTable = entry(uuid).table
 
     fun getGlobalData(): LuaTable = entry(JsonBackend.GLOBAL_KEY).table
 
-    /** Saves and forgets the player's table. A failed save is logged and the table is dropped anyway. */
+    fun retainPlayerData(uuid: String): LuaTable {
+        val table = getPlayerData(uuid)
+        configuringPlayers[uuid] = (configuringPlayers[uuid] ?: 0) + 1
+        return table
+    }
+
+    fun releasePlayerData(uuid: String, online: Boolean) {
+        val remaining = configuringPlayers.getValue(uuid) - 1
+        if (remaining > 0) {
+            configuringPlayers[uuid] = remaining
+        } else {
+            configuringPlayers.remove(uuid)
+            if (!online) removePlayerData(uuid)
+        }
+    }
+
+    /** Saves the table, retaining it while a connection still uses it. */
     fun removePlayerData(uuid: String) {
         try {
             save(uuid)
         } catch (e: Exception) {
             logger.error("Не удалось сохранить данные игрока $uuid", e)
         }
-        entries.remove(uuid)
+        if (uuid !in configuringPlayers) entries.remove(uuid)
     }
 
     /** One failing table does not stop the others. */
