@@ -1,6 +1,6 @@
 ---
 title: Connection Dialogs
-description: Collect whitelist applications, ask a join challenge, or let players choose an RPG race before entering the world.
+description: Use pre-join dialogs for applications, join challenges, character creation, staff mode, invites, and season resets.
 ---
 
 These scripts use [`player.connect`](/reference/events#event-reference) and [`core:dialog`](/libraries/dialog#before-joining-the-world).
@@ -163,6 +163,131 @@ mc.on("player.join", function(e)
     player.data.raceKitGranted = true
 end)
 -- The player keeps their race and receives the starter item once.
+```
+
+## Staff mode
+
+Replace the example UUID with a moderator's authenticated account UUID. Each moderator chooses Survival or Spectator
+for the current session. The join handler applies the choice once the player exists.
+
+```lua
+local dialog = require "core:dialog"
+
+local moderators = { ["12345678-1234-4234-8234-123456789abc"] = true }
+local selectedMode = {}
+
+mc.on("player.connect", function(e)
+    local conn = e.connection
+    if not moderators[conn.uuid] then return end
+    selectedMode[conn.uuid] = nil
+
+    dialog.show(conn, {
+        title = "Join as staff?",
+        buttons = {
+            dialog.button("Play", function(conn)
+                selectedMode[conn.uuid] = "survival"
+            end),
+            dialog.button("Spectate", function(conn)
+                selectedMode[conn.uuid] = "spectator"
+            end),
+        },
+    })
+end)
+
+mc.on("player.join", function(e)
+    local player = e.player
+    local mode = selectedMode[player.uuid]
+    selectedMode[player.uuid] = nil
+    if mode then player.gamemode = mode end
+end)
+-- Moderators select their game mode on each connection.
+```
+
+## One-use invites
+
+Use online mode and disable the vanilla whitelist so invitees can reach the prompt. From the server console, run
+`issuejoininvite <code>` with a long, random code of up to 64 characters. Share it privately with one invitee.
+
+```lua
+local dialog = require "core:dialog"
+
+mc.data.joinInvites = mc.data.joinInvites or {}
+local invites = mc.data.joinInvites
+
+register {
+    "issuejoininvite <code:word>",
+    permission = "px.invites.issue",
+    anySource = true,
+    run = function(ctx)
+        local code = ctx.args.code
+        if #code > 64 then ctx:fail("Use a code of at most 64 characters.") end
+        local key = "invite:" .. code
+        if invites[key] then ctx:fail("This code already exists.") end
+        invites[key] = true
+        ctx:reply("Invite issued.")
+    end,
+}
+
+mc.on("player.connect", function(e)
+    for _, redeemedBy in pairs(invites) do
+        if redeemedBy == e.connection.uuid then return end
+    end
+
+    dialog.show(e.connection, {
+        title = "Redeem an invite",
+        inputs = { dialog.text("code", "Invite code", { max = 64 }) },
+        buttons = {
+            dialog.button("Join", function(conn, values)
+                local key = "invite:" .. values.code
+                if invites[key] ~= true then
+                    conn:kick("This invite is invalid or has already been used.")
+                    return
+                end
+                invites[key] = conn.uuid
+            end),
+        },
+    })
+end)
+-- Redeeming admits this account on future connections and consumes the code.
+```
+
+## Choose a town after a world reset
+
+Set the coordinates to safe arrival points in your overworld. Keep PxIgnis storage across the reset and change
+`season` when the replacement world opens. Each player then chooses a town on their first connection that season.
+
+```lua
+local dialog = require "core:dialog"
+
+local season = 2
+local townChoices = { { "harbor", "Harbor" }, { "ridge", "Ridge" } }
+local arrivals = { harbor = { 32, 66, 16 }, ridge = { -92, 75, 40 } }
+
+mc.on("player.connect", function(e)
+    local arrival = e.connection.data.seasonArrival
+    if arrival and arrival.season == season then return end
+
+    dialog.show(e.connection, {
+        title = "Choose a starting town",
+        inputs = { dialog.option("town", "Town", townChoices) },
+        buttons = {
+            dialog.button("Set out", function(conn, values)
+                conn.data.seasonArrival = { season = season, town = values.town }
+            end),
+        },
+    })
+end)
+
+mc.on("player.join", function(e)
+    local player = e.player
+    local arrival = player.data.seasonArrival
+    if not arrival or arrival.season ~= season or arrival.placed then return end
+
+    local pos = arrivals[arrival.town]
+    player:teleport(pos[1], pos[2], pos[3], "minecraft:overworld")
+    arrival.placed = true
+end)
+-- Subsequent joins keep the player's normal saved position.
 ```
 
 ## More ideas
