@@ -1,5 +1,6 @@
 package ru.pyxiion.ignis.api
 
+import ru.pyxiion.ignis.Platform
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.core.registries.BuiltInRegistries
@@ -110,7 +111,7 @@ object DisplayLib {
         when (name) {
             "transform" -> { h.transform = parseTransform(v); h.applyTransform() }
             "interp" -> d!!.transformationInterpolationDuration = intIn(name, v, 0, Int.MAX_VALUE)
-            "teleport" -> d!!.posRotInterpolationDuration = intIn(name, v, 0, 59)
+            "teleport" -> Platform.host.setDisplayTeleport(d!!, intIn(name, v, 0, 59))
             "billboard" -> {
                 d!!.billboardConstraints = TextDisplayFlags.parseBillboard(v.checkjstring()) {
                     LuaError("display billboard '$it' (known: fixed, vertical, horizontal, center)")
@@ -153,9 +154,9 @@ object DisplayLib {
             }
             "block" -> (e as Display.BlockDisplay).setBlockState(parseBlock(v.checkjstring()))
             "text" -> h.reactive.bind("text", v) { (e as Display.TextDisplay).text = Reactive.component(it, "display text") }
-            "background" -> (e as Display.TextDisplay).backgroundColor = v.checklong().toInt()
+            "background" -> Platform.host.setDisplayBackground(e as Display.TextDisplay, v.checklong().toInt())
             "opacity" -> (e as Display.TextDisplay).textOpacity = intIn(name, v, 0, 255).toByte()
-            "lineWidth" -> (e as Display.TextDisplay).lineWidth = intIn(name, v, 1, Int.MAX_VALUE)
+            "lineWidth" -> Platform.host.setDisplayLineWidth(e as Display.TextDisplay, intIn(name, v, 1, Int.MAX_VALUE))
             "align" -> {
                 val align = TextDisplayFlags.parseAlign(v.checkjstring()) {
                     LuaError("display align '$it' (known: left, center, right)")
@@ -209,18 +210,24 @@ object DisplayLib {
     // -- transform ---------------------------------------------------------------------------------------------
 
     private fun vec3(v: LuaValue, what: String): Vector3f {
+        if (v is Vector) return Vector3f(v.x.toFloat(), v.y.toFloat(), v.z.toFloat())
         val t = v.checktable()
         if (t.get("x").isnil() && t.get(1).isnil()) throw LuaError("display transform.$what: expected {x, y, z}")
         return Vector3f(num(t, "x", 1, 0.0).toFloat(), num(t, "y", 2, 0.0).toFloat(), num(t, "z", 3, 0.0).toFloat())
     }
 
     private fun quat(v: LuaValue, what: String): Quaternionf {
-        val t = v.checktable()
-        val named = !t.get("x").isnil()
-        fun c(name: String, i: Int) = t.get(if (named) LuaValue.valueOf(name) else LuaValue.valueOf(i)).let {
-            if (it.isnil()) throw LuaError("display transform.$what: expected a quaternion {x, y, z, w}") else it.checkdouble().toFloat()
+        val q = if (v is Quat) v else {
+            val t = v.checktable()
+            val named = !t.get("x").isnil()
+            fun c(name: String, i: Int) = t.get(if (named) LuaValue.valueOf(name) else LuaValue.valueOf(i)).let {
+                if (it.isnil()) throw LuaError("display transform.$what: expected a quaternion quat(x, y, z, w) or {x, y, z, w}")
+                it.checkdouble()
+            }
+            Quat.of(c("x", 1), c("y", 2), c("z", 3), c("w", 4))
         }
-        return Quaternionf(c("x", 1), c("y", 2), c("z", 3), c("w", 4))
+        val (x, y, z, w) = q.normalizedQuat()
+        return Quaternionf(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat())
     }
 
     /** `{t=, l=, s=, r=}` (translation, left rotation, scale, right rotation) or 16 numbers, row-major. */

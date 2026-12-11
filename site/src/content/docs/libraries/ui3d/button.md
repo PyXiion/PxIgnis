@@ -6,7 +6,7 @@ description: ui.button - a clickable label with hover and press looks and sounds
 ```lua
 ui.button(content)
 ui.button(template, args)
-ui.button { content, onClick = fn(player), disabled =, ... }
+ui.button { content, onClick = fn(player, event), disabled =, ... }
 ui.button { template, args = {...}, ... }
 ```
 
@@ -29,7 +29,7 @@ ui.button { "Buy ({price})", args = { price = price },
 | `fg` | ARGB integer | style `fg` | yes | Label colour. |
 | `disabled` | boolean | `false` | yes | A disabled button runs no callback and shows the `disabled` look. |
 | `style` | string | `"button"` | yes | Style name (`"danger"` is built in). |
-| `onClick` | `fun(player)` | | no | Called after the press sound, only when enabled. |
+| `onClick` | `fun(player, event)` | | no | Called after the press sound, only when enabled. |
 
 Plus the [common props](/libraries/ui3d/layout#common-props). The label is centred.
 
@@ -38,3 +38,5 @@ Plus the [common props](/libraries/ui3d/layout#common-props). The label is centr
 Looks and sounds: see [Styles](/libraries/ui3d/styles) and [hover and press](/libraries/ui3d/panel#hover-and-press).
 
 See also: [Text](/libraries/ui3d/text), [Toggle](/libraries/ui3d/toggle), [Panel](/libraries/ui3d/panel).
+
+See [panel input and event fields](/libraries/ui3d/panel#clicks). Existing callbacks may ignore the event.

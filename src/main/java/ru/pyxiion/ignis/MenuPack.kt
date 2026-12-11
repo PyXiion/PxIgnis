@@ -4,7 +4,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.SharedConstants
 import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.repository.FolderRepositorySource
@@ -31,8 +31,8 @@ object MenuPack {
 
     private val DEFAULTS = Config(enabled = false, title = "Server menu", button = "Open")
 
-    private val configFile: Path get() = FabricLoader.getInstance().configDir.resolve("pxignis.json")
-    private val packsDir: Path get() = FabricLoader.getInstance().configDir.resolve("pxignis/datapacks")
+    private val configFile: Path get() = Platform.host.configDir.resolve("pxignis.json")
+    private val packsDir: Path get() = Platform.host.configDir.resolve("pxignis/datapacks")
 
     /** Reads `config/pxignis.json`; a missing file is created with the defaults. */
     fun readConfig(): Config {

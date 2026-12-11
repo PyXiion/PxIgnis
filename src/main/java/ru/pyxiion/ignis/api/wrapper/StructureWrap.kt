@@ -14,7 +14,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.NbtUtils
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import ru.pyxiion.ignis.PxIgnis
 import ru.pyxiion.ignis.api.util.StructureCapture
 import java.io.IOException
@@ -28,7 +28,6 @@ import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.Vector
 import ru.pyxiion.ignis.api.Vector.Companion.toBlockPos
 import ru.pyxiion.ignis.api.util.metaTable
-import ru.pyxiion.ignis.mixins.StructureTemplateMixin
 import ru.pyxiion.ignis.unwrap
 
 object StructureWrap {
@@ -70,7 +69,7 @@ object StructureWrap {
             val rt = PxIgnis.runtimeOrNull ?: throw LuaError("structure:save: scripts are not running")
             val vfs = rt.api.vfs
             try {
-                val root = StructureCapture.selectRoot(vfs.roots, index, rootPath, FabricLoader.getInstance().gameDir)
+                val root = StructureCapture.selectRoot(vfs.roots, index, rootPath, Platform.host.gameDir)
                 val target = vfs.writeTarget(root, rel)
                 val nbt = NbtUtils.addCurrentDataVersion(template.save(CompoundTag()))
                 val tmp = Files.createTempFile(target.parent, ".structure", ".tmp")
@@ -120,11 +119,8 @@ object StructureWrap {
                 data.setIgnoreEntities(true)
                 val blockResult = template.placeInWorld(world, pos, pos, data, world.random, 0x03)
 
-                val accessor = template as? StructureTemplateMixin
-                    ?: throw LuaError("Не удалось получить доступ к сущностям структуры")
-
                 var anySpawned = false
-                for (entry in accessor.entities) {
+                for (entry in Platform.host.structureEntities(template)) {
                     val entityInfo = entry
                     val nbt = entityInfo.nbt.copy()
                     val transformedPos = StructureTemplate.transform(entityInfo.pos, mirror, rotation, pivot)

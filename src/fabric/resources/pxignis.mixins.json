@@ -7,7 +7,6 @@
     "CommandNodeMixin",
     "EntityMixin",
     "MobEntityMixin",
-    "LivingEntityMixin",
     "ScreenHandlerMixin",
     "StructureTemplateMixin",
     "ServerPlayNetworkHandlerMixin",

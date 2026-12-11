@@ -5,6 +5,11 @@
 ---@class mcApi
 mc = {}
 
+mc.worlds = {}
+---Create a fresh void dimension on the server thread. Temporary, not restored on restart.
+---@return World
+function mc.worlds.create() end
+
 ---@class ItemOpts
 ---@field count? integer
 ---@field name? string

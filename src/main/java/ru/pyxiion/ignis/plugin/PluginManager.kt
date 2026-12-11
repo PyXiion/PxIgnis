@@ -1,7 +1,7 @@
 package ru.pyxiion.ignis.plugin
 
 import kotlinx.coroutines.CoroutineScope
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.server.MinecraftServer
 import ru.pyxiion.ignis.EventBus
 import ru.pyxiion.ignis.PxIgnis
@@ -237,19 +237,7 @@ class PluginManager(
         /** Loads the `pxignis` entrypoints of all installed mods. A broken or duplicate plugin is reported and skipped. */
         fun discover(): List<Loaded> {
             val found = mutableListOf<Loaded>()
-            for (c in FabricLoader.getInstance().getEntrypointContainers("pxignis", IgnisPlugin::class.java)) {
-                val mod = c.provider.metadata.id
-                try {
-                    val p = c.entrypoint
-                    when {
-                        !ModuleNames.isValidId(p.id) -> ScriptErrors.error("plugin from mod '$mod'", "invalid plugin id '${p.id}': ids are [a-z0-9_-]+")
-                        found.any { it.plugin.id == p.id } -> ScriptErrors.error("plugin from mod '$mod'", "duplicate plugin id '${p.id}'")
-                        else -> found += Loaded(p, c.provider.metadata.version.friendlyString, c.provider.findPath("lua-types").orElse(null))
-                    }
-                } catch (t: Throwable) {
-                    ScriptErrors.error("plugin from mod '$mod'", t)
-                }
-            }
+            found.addAll(Platform.host.discoverPlugins())
             PxIgnis.logger.info("PxIgnis plugins: {}", found.joinToString { "${it.plugin.id} ${it.version}" }.ifEmpty { "none" })
             return found
         }

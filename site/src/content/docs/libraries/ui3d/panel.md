@@ -22,8 +22,9 @@ local p = ui.panel { at = pos, facing = "north", width = 3, reach = 6 } {
 | `theme` | table | built-in styles | Styles and icons, see [Styles](/libraries/ui3d/styles). |
 | `reach` | number | 8 | Hover and click distance in blocks. |
 | `range` | number | 24 | Per-player panels: distance within which a player gets a tree. |
+| `input` | `"both"`, `"use"`, `"attack"` | `"both"` | Which input can activate the panel. Use is main-hand only. |
 
-An unknown `facing` is an error.
+An unknown `facing` or `input` is an error.
 
 `tree` is a node, a list of nodes (layered like `stack`), or `function(player)` returning a node.
 
@@ -43,6 +44,7 @@ end)
 | Method | Meaning |
 |---|---|
 | `panel:get(id, player?)` | The widget whose `id` prop matches. A per-player panel needs the `player` whose tree to search. Returns `nil` when none matches. |
+| `panel:frame(player?)` | A snapshot of the resolved frame, including natural width, height and orientation. A per-player panel needs its player; returns `nil` when there is no instance. |
 | `panel:remove()` | Removes every display and disconnects every binding. Safe to call twice. |
 | `widget:set(props)` | Sets props to plain values and refreshes the displays. |
 
@@ -64,9 +66,33 @@ Sounds play to the player concerned: see [Styles](/libraries/ui3d/styles#sounds)
 
 ## Clicks
 
-A transparent interaction display covers the panel. A click or an attack (main hand) resolves the widget with the same
-ray as hover and runs its callback (`onClick` of a [button](/libraries/ui3d/button), `onChange` of a
-[toggle](/libraries/ui3d/toggle)). A click that misses every widget does nothing. A disabled widget runs no callback.
+A transparent interaction display covers the panel. Use and attack share hover's reach, front-face and block occlusion
+checks, and private widgets can only be activated by their viewer. A miss, a blocked ray or disabled widget runs no
+callback. Off-hand use is ignored; an attack packet does not supply a hand. All of these checks happen before a toggle
+changes its state.
+
+`onClick(player, event)` and `onChange(value, player, event)` expose the accepted interaction. Existing callbacks may
+ignore the extra argument. The table has:
+
+| Field | Meaning |
+|---|---|
+| `action` | `"use"` or `"attack"` |
+| `hand` | `"main"` for use, absent for attack |
+| `hit` | World-space `{x, y, z}` of the eye ray on the panel plane, not the centre of the shield |
+| `distance` | Blocks from the eye to that hit |
+| `x`, `y` | Hit in layout coordinates, from the left and top respectively |
+
+Application checks like membership, permissions and idempotence still belong in the game callback. For a toggle that
+must not react to attacks, set `input = "use"` on the panel instead of filtering in `onChange` after a value has changed.
+
+```lua
+local panel = ui.panel { world = world, at = at, facing = "north", input = "use" } {
+  ui.button { "Connect", id = "port", onClick = function(player, event)
+    if not canConnect(player) then return end
+    connect(player, event.hit)
+  end },
+}
+```
 
 ## Geometry helpers
 
@@ -83,3 +109,28 @@ down.
 
 `ui.layout` and `ui.hit` take the node tree of an instantiated panel (nodes with `p`, `children`, `rect`), not the
 descriptors returned by the constructors.
+
+### Attach a model to the centre of a widget
+
+Use the **resolved** frame so the result also matches panels that take their natural size. For a per-player panel,
+supply the same viewer to both methods and scope the display to that viewer. Re-read the frame and rectangle after a
+layout update; each frame snapshot is independent of the panel's current internal layout.
+
+```lua
+local frame = panel:frame(viewer)
+local widget = panel:get("port", viewer)
+if frame and widget then
+  local r = widget.rect
+  local d = ui.offset(frame, r.x + r.w / 2 - frame.w / 2,
+      frame.h / 2 - (r.y + r.h / 2), 0.03)
+  local centre = vec(frame.o.x + d.x, frame.o.y + d.y, frame.o.z + d.z)
+  world:display("item", centre, {
+    item = { id = "minecraft:iron_ingot", item_model = "mygame:port" },
+    mode = "fixed", billboard = "fixed", transform = { l = frame.q },
+    viewers = { viewer },
+  })
+end
+```
+
+Use `frame.r`, `frame.u`, and `frame.n` to align a path or face. Account for the item model's own FIXED-mode orientation
+when authoring its visible front.

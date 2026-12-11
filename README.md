@@ -18,7 +18,7 @@ PxIgnis is a server-side Lua scripting mod for Fabric. Write custom commands, ev
 - **Coroutines and async tasks.** Wait across ticks with `async.sleep()`, run HTTP requests with `async.fetch()`, and offload heavy work with `async.parallel()` without blocking the main thread.
 - **Packet-based displays and 3D UI.** Spawn spinning item and text holograms with `core:display`, or build clickable in-world panels with `core:ui3d` and reactive `core:ref` state.
 - **Persistent storage and packages.** Store per-player or global JSON state in `player.data` and `mc.data`. Organize larger projects into `ignis.json` packages with dependency ordering.
-- **Editor autocomplete.** Point LuaLS at `lua-types/` for full IntelliSense across the `mc.*` API and built-in modules.
+- **Editor autocomplete.** LuaLS reads the repository configuration for `mc.*` and built-in modules. See [IDE import](tools/paper/README.md#open-in-an-ide) for the Fabric and Paper JVM projects.
 
 ---
 
@@ -178,9 +178,9 @@ PxIgnis is server-side only; clients do not need to install it.
 Run Gradle on JDK 25:
 
 ```sh
-./gradlew build                        # Minecraft 1.21.11 (default)
-./gradlew build -PtargetVersion=26.3   # Minecraft 26.3
-./gradlew test                         # Unit tests
+./gradlew build -PtargetVersion=1.21.11
+./gradlew build -PtargetVersion=26.3
+./gradlew test
 ```
 
 Built jars are written to `build/libs/`.

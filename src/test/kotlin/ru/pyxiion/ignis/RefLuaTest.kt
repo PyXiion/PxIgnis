@@ -29,6 +29,30 @@ class RefLuaTest {
     private fun run(chunk: String): LuaValue = state.load(chunk, "t").call()
 
     @Test
+    fun `notification snapshots are stable across reentrant changes`() {
+        run(
+        """
+        local r, log = ref.new(0), {}
+        local offB
+        r:watch(function(v)
+            log[#log+1] = "a" .. v
+            if v == 1 then
+                offB()
+                r:watch(function(x) log[#log+1] = "c" .. x end)
+                r:set(2)
+            end
+        end)
+        offB = r:watch(function(v) log[#log+1] = "b" .. v end)
+        r:set(1)
+        eq(table.concat(log, ","), "a1,a2,c2")
+        r:set(3)
+        eq(table.concat(log, ","), "a1,a2,c2,a3,c3")
+        """.trimIndent()
+        )
+        run("local r=ref.new(1); r:set(); assert(r:get()==nil); r:set(2,3); assert(r:get(9)==2); assert(not pcall(r.get))")
+    }
+
+    @Test
     fun `scalar get set update`() {
         run(
         """

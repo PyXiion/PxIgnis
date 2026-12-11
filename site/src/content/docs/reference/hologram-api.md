@@ -54,7 +54,7 @@ local holo = world:spawnHologram({ x = 0, y = 64, z = 0 }, "Server info", {
 
 **type:** `string`
 
-The full text, with newlines (`\n`) separating lines. Assign a string, or a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more) that the text follows:
+The full text, with newlines (`\n`) separating lines. Assign a string, or a [ref or function](/libraries/ref#binding-to-game-objects) that the text follows:
 
 ```lua
 local players = ref.new(0)
@@ -174,4 +174,4 @@ Holograms are global — they are visible to all players in range and persist un
 
 ## Entity passthrough
 
-Holograms are entities, so they expose [entity properties](entity-api): `pos`, `uuid`, `world`, `removed`, `glowing`, `tags`, and so on. You can also call `entity:readNbt()` and `entity:writeNbt(nbt)` to inspect or modify the underlying NBT directly.
+Holograms expose entity properties such as `pos`, `uuid`, `world`, `removed`, `glowing`, and `tags`. Use `entity:readNbt()` and `entity:writeNbt(nbt)` to inspect or modify NBT. See the [entity reference](/reference/entity-api/).

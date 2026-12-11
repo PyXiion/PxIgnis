@@ -3,6 +3,11 @@ package ru.pyxiion.ignis
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.lib.jse.JsePlatform
+import ru.pyxiion.ignis.api.MetaTableRegistry
+import ru.pyxiion.ignis.api.initQuatMeta
+import ru.pyxiion.ignis.api.initSpringMeta
+import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.installMathExt
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
@@ -36,7 +41,11 @@ class DisplayLuaTest {
             Core = {}
             Core.__index = Core
             function Core:set(p) self.log[#self.log + 1] = p; for k, v in pairs(p) do self.props[k] = v end end
-            function Core:moveTo(pos, yaw, pitch) self.moved = { pos, yaw, pitch } end
+            function Core:moveTo(pos, yaw, pitch)
+                self.moved = { pos, yaw, pitch }
+                self.pos = {x=pos.x or pos[1],y=pos.y or pos[2],z=pos.z or pos[3]}
+                self.yaw,self.pitch=yaw or self.yaw,pitch or self.pitch
+            end
             function Core:attach(e, off) self.attached = { e, off } end
             function Core:detach() self.attached = nil end
             function Core:show(p) self.shown = p end
@@ -48,7 +57,8 @@ class DisplayLuaTest {
             cores = {}
             world = {
                 display = function(_, kind, pos, props)
-                    local c = setmetatable({ kind = kind, pos = pos, props = {}, log = {}, valid = true, id = #cores + 1 }, Core)
+                    local c = setmetatable({ kind = kind, pos = {x=pos.x or pos[1],y=pos.y or pos[2],z=pos.z or pos[3]},
+                        yaw=0, pitch=0, props = {}, log = {}, valid = true, id = #cores + 1 }, Core)
                     for k, v in pairs(props or {}) do c.props[k] = v end
                     cores[#cores + 1] = c
                     return c
@@ -60,6 +70,10 @@ class DisplayLuaTest {
             function last(c) return c.log[#c.log] end
             """.trimIndent()
         )
+        initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
+        initSpringMeta(MetaTableRegistry.SPRING)
+        installMathExt(state.globals)
         val source = javaClass.getResource("/display.lua")!!.readText()
         state.globals.set("display", state.load(source, "display.lua").call())
     }
@@ -69,24 +83,25 @@ class DisplayLuaTest {
     @Test
     fun `quaternion and matrix math`() = run(
         """
-        local q = display.quat
+        local q = math.quat
+        local m = math.mat
         local r = q.axis({0, 1, 0}, math.pi / 2)
         near(r.y, math.sin(math.pi / 4)); near(r.w, math.cos(math.pi / 4))
         -- 90 degrees about Y maps +X to -Z
-        local m = display.mat.compose(nil, r, nil, nil)
-        local p = display.mat.apply(m, {1, 0, 0})
+        local m = math.mat.compose(nil, r, nil, nil)
+        local p = math.mat.apply(m, {1, 0, 0})
         near(p.x, 0); near(p.z, -1)
         -- mul(a, b) applies b first
         local a = q.axis({0, 1, 0}, math.pi / 2)
         local b = q.axis({1, 0, 0}, math.pi / 2)
-        local mm = display.mat.mul(display.mat.compose(nil, a), display.mat.compose(nil, b))
-        local v = display.mat.apply(mm, {0, 1, 0})   -- X90 sends +Y to +Z, then Y90 sends +Z to +X
+        local mm = math.mat.mul(math.mat.compose(nil, a), math.mat.compose(nil, b))
+        local v = math.mat.apply(mm, {0, 1, 0})   -- X90 sends +Y to +Z, then Y90 sends +Z to +X
         near(v.x, 1); near(v.y, 0); near(v.z, 0, "z")
-        local qm = display.mat.apply(display.mat.compose(nil, q.mul(a, b)), {0, 1, 0})
+        local qm = math.mat.apply(math.mat.compose(nil, q.mul(a, b)), {0, 1, 0})
         near(qm.x, 1)
         -- compose: translate * scale
-        local c = display.mat.compose({1, 2, 3}, nil, {2, 2, 2})
-        local w = display.mat.apply(c, {1, 1, 1})
+        local c = math.mat.compose({1, 2, 3}, nil, {2, 2, 2})
+        local w = math.mat.apply(c, {1, 1, 1})
         near(w.x, 3); near(w.y, 4); near(w.z, 5)
         -- euler yaw
         local e = q.euler(math.pi / 2, 0, 0)
@@ -191,7 +206,7 @@ class DisplayLuaTest {
         near(last(body).transform[4], 11); eq(last(body).interp, 4)
         near(last(head).transform[4], 11); near(last(head).transform[8], 1)
         -- rotating the parent about Y by 90 degrees swings the child offset
-        rig:transform({ l = display.quat.axis({0, 0, 1}, math.pi / 2) }, 0)
+        rig:transform({ l = math.quat.axis({0, 0, 1}, math.pi / 2) }, 0)
         near(last(head).transform[4], 0 + -1 * 1, "head x"); near(last(head).transform[8], 1 * 0 + 1 * 0 + 1 * 1 * 0 + 1)
         rig:node("head"):set({ transform = { t = {0, 2, 0} } })
         near(last(head).transform[4], -2); near(last(head).transform[8], 1)
@@ -223,6 +238,12 @@ class DisplayLuaTest {
         near(mid.l.y, math.sin(1.57 / 4), "half")
         local ending = anim:sample("head", 99)
         near(ending.l.y, math.sin(1.57 / 2))
+        -- new math.ease names work in timelines, unknown ones are rejected
+        local anim2 = display.timeline {
+            tracks = { head = { { t = 0, pos = {0, 0, 0} }, { t = 20, pos = {10, 0, 0}, ease = "outCubic" } } },
+        }
+        near(anim2:sample("head", 10).t.x, 8.75, "outCubic midpoint")
+        assert(not pcall(display.timeline, { tracks = { head = { { t = 0, ease = "nope" } } } }))
 
         local rig = display.group(world, {0, 0, 0}, { head = { kind = "item", item = "minecraft:stone" } })
         local c = cores[1]
@@ -232,7 +253,7 @@ class DisplayLuaTest {
         tick(1); eq(#c.log, n + 1); eq(last(c).interp, 4)
         tick(4); tick(4); tick(4); tick(4)
         assert(play.done, "timeline should have finished")
-        near(display.mat.apply({ table.unpack(last(c).transform) }, { 1, 0, 0 }).z, -math.sin(1.57), "final pose")
+        near(math.mat.apply({ table.unpack(last(c).transform) }, { 1, 0, 0 }).z, -math.sin(1.57), "final pose")
         local after = #c.log
         tick(10); eq(#c.log, after)
         """
@@ -275,4 +296,102 @@ class DisplayLuaTest {
         eq(fg.valid, false)
         """
     ).let {}
+
+    @Test
+    fun `world bone conversion includes shared placement and rig solver uses it`() = run(
+        """
+        local r=display.group(world,{0,0,0},{
+            hip={kind="item"}, thigh={kind="item",parent="hip",transform={t={.13,-.44,0}}},
+            shin={kind="item",parent="thigh",transform={t={0,-.25,0}}},
+            boot={kind="item",parent="shin",transform={t={0,-.25,0}}}
+        })
+        r:moveTo({512,141,-22},90,0)
+        local basis=r:toWorld(nil,{1,0,0})
+        eq(type(basis),"table")
+        near(basis.x,512); near(basis.y,141); near(basis.z,-21)
+        r:transform({s=1e-5},0)
+        local red=r:toLocal("thigh",r:toWorld("thigh",{.1,.2,.3}))
+        eq(type(red),"table")
+        near(red.x,.1); near(red.y,.2); near(red.z,.3)
+        r:transform({},0)
+        local target=r:toWorld("hip",{.19,-.74,-.2})
+        local pole=r:toWorld("hip",{.13,-.44,-1})
+        local plan=r:twoBone("thigh","shin","boot",target,{pole=pole,plan=true})
+        eq(type(plan.tip),"table")
+        eq(plan.clamped,false)
+        local before=#r:node("boot").h.log
+        r:pose(plan.pose,2)
+        eq(#r:node("boot").h.log,before+1)
+        local result=r:toWorld("boot",{0,0,0})
+        near(result.x,target.x); near(result.y,target.y); near(result.z,target.z)
+        """
+    ).let {}
+
+    @Test
+    fun `rotation only timeline keeps bind offsets and stopped callbacks cannot move bones`() = run(
+        """
+        local r=display.group(world,{512,141,0},{
+            hip={kind="item"}, leg={kind="item",parent="hip",transform={t={.13,-.44,0},s=.5}},
+            boot={kind="item",parent="leg",transform={t={0,-.25,0}}}
+        })
+        eq(pcall(display.timeline,{length=0/0,tracks={}}),false)
+        eq(pcall(display.timeline,{length=math.huge,tracks={}}),false)
+        local before=r:toWorld("leg",{0,0,0})
+        local boot=r:toWorld("boot",{0,0,0})
+        local timeline=display.timeline { step=2, tracks={leg={
+            {t=0,rot={0,0,0}}, {t=6,rot={.9,0,0}}
+        }}}
+        local handle=display.play(r,timeline)
+        tick(2)
+        local after=r:toWorld("leg",{0,0,0})
+        near(after.x,before.x); near(after.y,before.y); near(after.z,before.z)
+        local nextBoot=r:toWorld("boot",{0,0,0})
+        assert(math.abs(nextBoot.z-boot.z)>.01)
+        local latest=mc.tasks[mc.n].cb
+        local n=#r:node("boot").h.log
+        handle:stop()
+        latest()
+        eq(#r:node("boot").h.log,n)
+        """
+    ).let {}
+
+    @Test
+    fun `rig rejects invalid schema before spawn and invalid poses before submitting`() = run(
+        """
+        local n = #cores
+        local ok = pcall(display.group, world, {x=0,y=0,z=0}, {a={kind="item"},b={kind="wrong"}})
+        eq(ok, false)
+        eq(#cores, n)
+        local r = display.group(world, {x=0,y=0,z=0}, {a={kind="item"},b={kind="item",parent="a"}})
+        r:pose({b={t={3,0,0}}},0)
+        local a,b = r:node("a").h,r:node("b").h
+        local na,nb=#a.log,#b.log
+        local origin={0,0,0}
+        eq(pcall(r.pose,r,{a={s=1e38},b={t={5,0,0}}},0),false)
+        eq(pcall(r.transform,r,{s=1e39},0),false)
+        eq(pcall(r.node(r,"a").set,r:node("a"),{transform={s=1e39}}),false)
+        eq(pcall(r.node(r,"a").set,r:node("a"),{brightness=11,transform={[16]=1}}),false)
+        eq(pcall(r.pose,r,{a={1,0,0,3,0,1,0,0,0,0,1,0,0,0,0}},0),false)
+        eq(#a.log,na);eq(#b.log,nb)
+        near(r:toWorld("b",origin).x,3)
+        r:transform({t={2,0,0}},0)
+        eq(#a.log,na+1);eq(#b.log,nb+1)
+        near(r:toWorld("b",origin).x,5)
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `two bone aiming stays accurate near a straight line`() = run(
+        """
+        local r=display.group(world,{x=0,y=0,z=0},{
+            a={kind="item"},
+            b={kind="item",parent="a",transform={t={0,-.25,0}}},
+            c={kind="item",parent="b",transform={t={0,-.25,0}}},
+        })
+        r:twoBone("a","b","c",{.00001,-.5,0},{1,0,0})
+        local tip=r:toWorld("c",{0,0,0})
+        assert(math.abs(tip.x-.00001)<1e-10, "small nonzero swing must reach target")
+        assert(math.abs(tip.y+.5)<1e-8, "extension is effectively unchanged")
+        """.trimIndent(),
+    )
 }

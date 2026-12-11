@@ -99,15 +99,16 @@ public final class LuaInteger extends LuaNumber {
 	}
 
 	public LuaString strvalue() {
-		return LuaString.valueOf(Integer.toString(v));
+		// Decimal integers only contain ASCII; no UTF-16 scratch buffer or UTF-8 encoder is needed.
+		return LuaString.valueUsing(Integer.toString(v).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
 	}
 		
 	public LuaString optstring(LuaString defval) {
-		return LuaString.valueOf(Integer.toString(v));
+		return strvalue();
 	}
 	
 	public LuaValue tostring() {
-		return LuaString.valueOf(Integer.toString(v));
+		return strvalue();
 	}
 		
 	public String optjstring(String defval) {
@@ -213,7 +214,7 @@ public final class LuaInteger extends LuaNumber {
 		return String.valueOf(v);
 	}
 	public LuaString checkstring() {
-		return valueOf( String.valueOf(v) );
+		return strvalue();
 	}
 
 }

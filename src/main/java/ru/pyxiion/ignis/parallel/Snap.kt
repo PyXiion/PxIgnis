@@ -33,4 +33,6 @@ internal class Fn(val proto: Prototype, var cells: Array<Cell>) : Snap
 
 internal class Vec(val x: Double, val y: Double, val z: Double) : Snap
 
+internal class QuatSnap(val x: Double, val y: Double, val z: Double, val w: Double) : Snap
+
 internal class Shared(val obj: SharedObject) : Snap

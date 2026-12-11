@@ -1,5 +1,6 @@
 package ru.pyxiion.ignis.api.wrapper
 
+import ru.pyxiion.ignis.Platform
 import ru.pyxiion.ignis.wrapObject
 import net.minecraft.world.entity.Display.TextDisplay
 import net.minecraft.network.chat.Component
@@ -133,12 +134,12 @@ class HologramWrapper(entity: TextDisplay) {
                 prop(
                     "lineWidth",
                     get = { LuaValue.valueOf(lineWidth) },
-                    set = { v -> lineWidth = v.checkint() }
+                    set = { v -> Platform.host.setDisplayLineWidth(this, v.checkint()) }
                 )
                 prop(
                     "background",
                     get = { LuaValue.valueOf(backgroundColor) },
-                    set = { v -> backgroundColor = v.checkint() }
+                    set = { v -> Platform.host.setDisplayBackground(this, v.checkint()) }
                 )
                 prop(
                     "opacity",

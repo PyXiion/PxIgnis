@@ -1,6 +1,6 @@
 package ru.pyxiion.ignis.preload
 
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import ru.pyxiion.luanova.vm2.LuaError
@@ -42,7 +42,7 @@ object Preload {
     }
 
     private val roots: List<Path>
-        get() = FabricLoader.getInstance().let { ScriptRoots.configured(it.gameDir, it.configDir) }
+        get() = Platform.host.let { ScriptRoots.configured(it.gameDir, it.configDir) }
 
     /** Runs the preload scripts on first access; later accesses return the same result. */
     val result: Result by lazy { run(roots, ::blockExists) }

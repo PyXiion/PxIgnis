@@ -1,5 +1,6 @@
 package ru.pyxiion.ignis.api
 
+import ru.pyxiion.ignis.luaFunction
 import ru.pyxiion.ignis.luaFunctionNil
 import ru.pyxiion.ignis.luaVarFunction
 import ru.pyxiion.ignis.runtime.ScriptErrors
@@ -28,6 +29,10 @@ class RefLib(private val report: (what: String, text: String) -> Unit = ::report
         internal var readonly = false
         internal var stop: (() -> Unit)? = null
         internal val watchers = ArrayList<Watcher>()
+        private var snapshot: Array<Watcher>? = null
+
+        internal fun watcherSnapshot(): Array<Watcher> =
+            snapshot ?: watchers.toTypedArray().also { snapshot = it }
 
         init {
             setmetatable(meta)
@@ -37,10 +42,12 @@ class RefLib(private val report: (what: String, text: String) -> Unit = ::report
         fun watch(fn: (new: LuaValue, old: LuaValue) -> Unit): () -> Unit {
             val w = Watcher(fn)
             watchers.add(w)
+            snapshot = null
             return {
                 if (w.live) {
                     w.live = false
                     watchers.remove(w)
+                    snapshot = null
                 }
             }
         }
@@ -216,19 +223,25 @@ class RefLib(private val report: (what: String, text: String) -> Unit = ::report
     }
 
     private fun notify(r: Ref, new: LuaValue, old: LuaValue) {
+        if (r.watchers.isEmpty()) return
         val saved = active
         active = null
         try {
-            for (w in r.watchers.toList()) {
-                if (!w.live) continue
-                try {
-                    w.fn(new, old)
-                } catch (e: LuaError) {
-                    fail("watcher failed", e)
-                }
-            }
+            // Additions wait for the next notification (including a nested one).
+            // A disconnected watcher still in this snapshot is skipped via its live flag.
+            if (r.watchers.size == 1) notifyWatcher(r.watchers[0], new, old)
+            else for (w in r.watcherSnapshot()) notifyWatcher(w, new, old)
         } finally {
             active = saved
+        }
+    }
+
+    private fun notifyWatcher(w: Watcher, new: LuaValue, old: LuaValue) {
+        if (!w.live) return
+        try {
+            w.fn(new, old)
+        } catch (e: LuaError) {
+            fail("watcher failed", e)
         }
     }
 
@@ -264,12 +277,11 @@ class RefLib(private val report: (what: String, text: String) -> Unit = ::report
     private fun installMethods() {
         fun method(name: String, f: (Varargs) -> LuaValue) = methods.rawset(name, luaVarFunction { args -> f(args) })
 
-        method("get") { self(it).get() }
-        method("peek") { self(it).peek() }
-        method("set") { args ->
-            assign(writable(self(args)), args.arg(2))
-            LuaValue.NIL
-        }
+        methods.rawset("get", luaFunction { r: LuaValue -> self(r).get() })
+        methods.rawset("peek", luaFunction { r: LuaValue -> self(r).peek() })
+        methods.rawset("set", luaFunctionNil { r: LuaValue, value: LuaValue ->
+            assign(writable(self(r)), value)
+        })
         method("update") { args ->
             val r = writable(self(args))
             val fn = functionArg("ref.update", args.arg(2))

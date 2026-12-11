@@ -7,19 +7,13 @@
 ---@alias DisplayBillboard "fixed"|"vertical"|"horizontal"|"center"
 ---@alias DisplayAlign "left"|"center"|"right"
 
----Rotation as `{x = , y = , z = , w = }` (or a plain `{x, y, z, w}` array).
----@class Quat
----@field x number
----@field y number
----@field z number
----@field w number
 
 ---Translation, left rotation, scale, right rotation (applied in this order: translate * left * scale * right).
 ---@class DisplayTransform
 ---@field t? Vec|Vec3Like
----@field l? Quat
+---@field l? Quat|QuatLike
 ---@field s? number|Vec3Like
----@field r? Quat
+---@field r? Quat|QuatLike
 
 ---Players selection: automatic (everyone within `viewRange * 64` blocks), manual (`show`/`hide`) or a fixed list.
 ---@alias DisplayViewers "auto"|"manual"|Player[]
@@ -155,7 +149,7 @@ function DisplayHandle:life(ticks) end
 
 ---@class DisplayHelperOpts : DisplayProps
 ---@field scale? number|Vec3Like
----@field rotation? Quat
+---@field rotation? Quat|QuatLike
 ---@field offset? Vec|Vec3Like
 
 ---@class DisplayNodeSpec : DisplayProps
@@ -170,6 +164,40 @@ local DisplayRig = {}
 ---@param t DisplayTransform|number[]
 ---@param ticks? integer
 function DisplayRig:transform(t, ticks) end
+
+---Validate the pose before writing node-local transforms. Submit one matrix per affected display.
+---@param transforms table<string, DisplayTransform|number[]>
+---@param ticks? integer
+---@return DisplayRig
+function DisplayRig:pose(transforms, ticks) end
+
+---Convert a node-local point (or rig-local when name is nil) to world space.
+---@param name string|nil
+---@param point Vec|Vec3Like
+---@return {x:number,y:number,z:number}
+function DisplayRig:toWorld(name, point) end
+
+---Convert an absolute world point into a node's frame or the rig frame.
+---@param name string|nil
+---@param point Vec|Vec3Like
+---@return {x:number,y:number,z:number}
+function DisplayRig:toLocal(name, point) end
+
+---Solve a direct chain. Target and pole are absolute world positions.
+---@param upper string
+---@param lower string
+---@param tip string
+---@param target Vec|Vec3Like
+---@param opts? {pole?:Vec|Vec3Like,interp?:integer,plan?:boolean}
+---@return {pose:table<string,DisplayTransform>,tip:{x:number,y:number,z:number},clamped:boolean}
+function DisplayRig:twoBone(upper, lower, tip, target, opts) end
+
+---Rotate a bone's local axis toward an absolute world target.
+---@param bone string
+---@param target Vec|Vec3Like
+---@param opts? {axis?:Vec3Like,interp?:integer,maxTurn?:number,plan?:boolean}
+---@return false|table<string,DisplayTransform>
+function DisplayRig:lookAt(bone, target, opts) end
 
 ---@param name string
 ---@return DisplayHandle
@@ -193,7 +221,7 @@ function DisplayRig:life(ticks) end
 ---@field pos? Vec3Like
 ---@field rot? number[]           -- {rx, ry, rz} radians
 ---@field scale? number|Vec3Like
----@field ease? "linear"|"in"|"out"|"inOut"
+---@field ease? "linear"|"in"|"out"|"inOut"|"inQuad"|"outQuad"|"inOutQuad"|"inCubic"|"outCubic"|"inOutCubic"|"inSine"|"outSine"|"inOutSine"|"inExpo"|"outExpo"|"inOutExpo"|"inCirc"|"outCirc"|"inOutCirc"|"inBack"|"outBack"|"inOutBack"|"inBounce"|"outBounce"|"inOutBounce"|"inElastic"|"outElastic"|"inOutElastic"
 
 ---@class DisplayTimelineDef
 ---@field loop? boolean
@@ -235,41 +263,22 @@ function DisplayBar:remove() end
 ---@class DisplayLib
 local DisplayLib = {}
 
----@class DisplayQuatLib
-DisplayLib.quat = {}
----@return Quat
-function DisplayLib.quat.identity() end
----@param axis Vec3Like
----@param rad number
----@return Quat
-function DisplayLib.quat.axis(axis, rad) end
----@param yaw? number
----@param pitch? number
----@param roll? number
----@return Quat
-function DisplayLib.quat.euler(yaw, pitch, roll) end
----`mul(a, b)` applies b first.
----@param a Quat
----@param b Quat
----@return Quat
-function DisplayLib.quat.mul(a, b) end
----@return Quat
-function DisplayLib.quat.slerp(a, b, t) end
 
----@class DisplayMatLib
-DisplayLib.mat = {}
----@return number[]
-function DisplayLib.mat.identity() end
----translate(t) * rotate(l) * scale(s) * rotate(r); all optional.
----@return number[]
-function DisplayLib.mat.compose(t, l, s, r) end
----@return number[]
-function DisplayLib.mat.mul(a, b) end
----@return {x:number,y:number,z:number}
-function DisplayLib.mat.apply(m, v) end
----A `transform` value (table or matrix) as a matrix.
----@return number[]
-function DisplayLib.mat.from(tr) end
+---Pure two-link IK. Target and pole are points relative to the first joint and use the same frame as the offsets.
+---@param firstOffset Vec3Like
+---@param secondOffset Vec3Like
+---@param target Vec3Like
+---@param pole? Vec3Like
+---@return {upper:Quat,lower:Quat,finish:{x:number,y:number,z:number},elbow:{x:number,y:number,z:number},clamped:boolean}
+function DisplayLib.solveTwoBone(firstOffset, secondOffset, target, pole) end
+
+---Pure two-link IK. Target and pole are points relative to the first joint and use the same frame as the offsets.
+---@param firstOffset Vec3Like
+---@param secondOffset Vec3Like
+---@param target Vec3Like
+---@param pole? Vec3Like
+---@return {upper:Quat,lower:Quat,finish:{x:number,y:number,z:number},elbow:{x:number,y:number,z:number},clamped:boolean}
+function DisplayLib.solveTwoBone(firstOffset, secondOffset, target, pole) end
 
 ---@param world World
 ---@param pos Vec|Vec3Like

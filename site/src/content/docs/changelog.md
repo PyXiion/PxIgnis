@@ -7,6 +7,15 @@ description: Release history for PxIgnis.
 
 ### Breaking
 
+- **`display.quat` and `display.mat` are removed.** Quaternion and matrix math moves to the global
+  `quat(x, y, z, w)` constructor and the `math.quat` / `math.mat` tables. Plain `{x=, y=, z=, w=}`
+  quaternion tables stay valid everywhere. See [Math](/reference/math-api).
+
+- **Display transforms normalize rotation quaternions.** Use the scale field `s` to scale the display.
+
+- **Display rig timeline tracks require TRS node transforms.** For a node animated by `display.play`, use a
+  `{ t, l, s, r }` transform table. Rig nodes with raw matrices cannot be timeline targets.
+
 - **PxDev uses managed environments and a Lua workbench.** Use `server start` and `client start/join/open` for
   lifecycle, and `run` or `repl` with `ext:pxdev` for gameplay and observations. The descriptor-based CLI is removed.
 
@@ -661,7 +670,7 @@ The fields of each event are listed in [Events](/reference/events#event-referenc
 
 - **`region:emit(name, ...)`** fires a custom event on one region and returns `false` if a handler cancelled it by
   returning `false`. The name is namespaced (`prefix:name`); only that region's `region:on` handlers run, with the
-  arguments as passed. See [Region API](/reference/region-api#regionemitevent-).
+  arguments as passed. See [Region API](/reference/region-api#regionemitevent).
 - **`entity.yaw`, `entity.pitch`, `entity.noGravity`, `entity.velocity`, `mob.noAi` and `entity:remove()`** (`remove`
   was documented in the type stubs but did not exist). `remove()` discards the entity without death or loot and
   refuses players.
@@ -1036,7 +1045,7 @@ Just bug fixes & refactoring.
 #### `nova.sync()` — JIT compile to JVM bytecode
 
 `nova.sync(fn)` JIT-compiles a Lua function for better performance. The compiled
-function is cached and reused. See [Nova API](/reference/nova-api).
+function is cached and reused.
 
 ```lua
 local add = nova.sync(\{ a, b -> a + b })

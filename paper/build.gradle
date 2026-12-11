@@ -1,0 +1,94 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'io.papermc.paperweight.userdev'
+    id 'com.gradleup.shadow'
+}
+
+def repo = rootDir.parentFile
+def shared = new Properties()
+file('../gradle.properties').withInputStream { shared.load(it) }
+def target = new Properties()
+file('../gradle/versions/26.3.properties').withInputStream { target.load(it) }
+
+group = shared.getProperty('maven_group')
+version = shared.getProperty('mod_version') + '-paper-dev'
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.fabricmc.net/'
+        content { includeModule 'net.fabricmc', 'fabric-loader' }
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+kotlin.jvmToolchain(25)
+
+sourceSets {
+    main {
+        kotlin.setSrcDirs([new File(repo, 'src/main/java'),
+                           new File(repo, 'src/version-26.3/kotlin'),
+                           new File(repo, 'src/paper/kotlin')])
+        java.setSrcDirs([new File(repo, 'src/main/java'), new File(repo, 'src/paper/java')])
+        resources.setSrcDirs([new File(repo, 'src/main/resources'), new File(repo, 'src/paper/resources')])
+    }
+}
+
+configurations {
+    versionParser {
+        transitive = false
+        canBeConsumed = false
+    }
+    compileOnly.extendsFrom(versionParser)
+}
+
+dependencies {
+    paperweight.paperDevBundle('26.3.build.273-stable')
+    versionParser "net.fabricmc:fabric-loader:${target.getProperty('loader_version')}"
+    implementation 'com.pxluanova:pxluanova-core:3.1.0'
+    implementation('com.pxluanova:pxluanova-jse:3.1.0') {
+        exclude group: 'org.apache.commons', module: 'commons-lang3'
+    }
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2'
+}
+
+def luaTypes = file('../lua-types')
+def typesIndex = layout.buildDirectory.file('generated/lua-types/paper-lua-types.list')
+tasks.register('indexLuaTypes') {
+    inputs.files(fileTree(luaTypes) { include '*.lua' })
+    outputs.file(typesIndex)
+    doLast {
+        def out = typesIndex.get().asFile
+        out.parentFile.mkdirs()
+        out.setText(fileTree(luaTypes).matching { include '*.lua' }.files.collect { it.name }.sort().join('\n') + '\n', 'UTF-8')
+    }
+}
+processResources {
+    from(luaTypes) { into 'lua-types' }
+    from(tasks.named('indexLuaTypes'))
+    from('../LICENSE.txt')
+}
+
+jar { archiveClassifier.set('slim') }
+shadowJar {
+    archiveClassifier.set('')
+    // Fabric Loader is not part of a Paper installation. Carry only the existing
+    // manifest-version parser to keep package dependency constraints identical.
+    from({ zipTree(project.configurations.versionParser.singleFile) }) {
+        include 'net/fabricmc/loader/api/Version*.class', 'net/fabricmc/loader/api/SemanticVersion*.class',
+                'net/fabricmc/loader/api/metadata/version/**',
+                'net/fabricmc/loader/impl/util/version/**',
+                'net/fabricmc/loader/impl/metadata/ParseMetadataException.class'
+    }
+    mergeServiceFiles()
+}
+
+tasks.named('assemble') {
+    // ':hook' builds ignis-paper-hook.jar, the -javaagent that instruments
+    // Minecraft classes and carries the bootstrap HookBridge.
+    dependsOn tasks.named('shadowJar'), ':hook:shadowJar'
+}

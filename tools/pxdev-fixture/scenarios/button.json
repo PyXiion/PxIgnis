@@ -1,0 +1,4 @@
+{"steps":[
+  {"name":"setup shared panel","client":"alice","input":"setup.lua","check":"ready.lua"},
+  {"name":"press +1 using real client","client":"alice","input":"use.lua","check":"score-one.lua"}
+]}

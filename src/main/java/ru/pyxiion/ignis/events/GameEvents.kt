@@ -194,6 +194,16 @@ object GameEvents {
 
     // --- blocks ---------------------------------------------------------------------------------------------
 
+    fun useBlock(player: ServerPlayer, hand: InteractionHand, pos: BlockPos, blockId: String) = allowed("block.use") {
+        val stack = player.getItemInHand(hand)
+        it["player"] = PlayerWrap.wrap(player)
+        it["hand"] = hand(hand)
+        it["pos"] = pos(pos)
+        it["block"] = LuaValue.valueOf(blockId)
+        it["item"] = item(stack)
+        it["itemId"] = LuaValue.valueOf(BuiltInRegistries.ITEM.getKey(stack.item).toString())
+    }
+
     fun breakBlock(player: ServerPlayer, pos: BlockPos, blockId: String) = allowed("block.break") {
         it["player"] = PlayerWrap.wrap(player)
         it["pos"] = pos(pos)

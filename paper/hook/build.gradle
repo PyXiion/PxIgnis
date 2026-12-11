@@ -1,0 +1,56 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow'
+}
+
+// Separate Gradle subproject: builds the executable -javaagent jar. The agent
+// sources (HookAgent, HookBridge, PlacementTransformer and the category
+// Agent*Transformer classes) live in the shared src/paperHook/java tree so
+// other tooling can see them; this project only compiles/packages them.
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    // ASM is shaded (relocated) into the agent jar below; nothing here may
+    // leak org.objectweb.asm onto the server classpath.
+    implementation 'org.ow2.asm:asm:9.9'
+    implementation 'org.ow2.asm:asm-tree:9.9'
+}
+
+sourceSets.main.java.setSrcDirs(['../../src/paperHook/java'])
+
+def bridgeClass = 'ru/pyxiion/ignis/paperhook/HookBridge.class'
+
+// HookBridge alone, nested in the agent jar as hook-bridge.jar. HookAgent
+// extracts it at premain and appends it to the bootstrap class loader search
+// path, so instrumented Minecraft classes (any defining loader) and the
+// plugin share the one bootstrap copy. It must not also sit at the agent
+// jar root, where the system loader could load a second copy.
+def bridgeJar = tasks.register('bridgeJar', Jar) {
+    archiveFileName.set('hook-bridge.jar')
+    dependsOn tasks.named('classes')
+    from(sourceSets.main.output) { include bridgeClass }
+    // Keeps the nested jar out of the ordinary libs/ artifacts.
+    destinationDirectory.set(layout.buildDirectory.dir('bridge'))
+}
+
+jar { archiveClassifier.set('slim') }
+
+shadowJar {
+    archiveFileName.set('ignis-paper-hook.jar')
+    exclude bridgeClass
+    from(bridgeJar.flatMap { it.archiveFile })
+    relocate 'org.objectweb.asm', 'ru.pyxiion.ignis.paperhook.shaded.asm'
+    manifest {
+        attributes(
+                'Premain-Class': 'ru.pyxiion.ignis.paperhook.HookAgent',
+                'Can-Redefine-Classes': 'false',
+                'Can-Retransform-Classes': 'false')
+    }
+}
+
+tasks.named('assemble') { dependsOn tasks.named('shadowJar') }

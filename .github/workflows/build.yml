@@ -38,7 +38,7 @@ jobs:
             pxluanova/pxluanova-test/build/reports/tests/
             pxluanova/pxluanova-test/build/test-results/
 
-  tutorial:
+  lua-examples:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,11 +47,11 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y lua5.2
           mkdir -p "$RUNNER_TEMP/luals"
-          curl -sSL https://github.com/LuaLS/lua-language-server/releases/download/3.13.9/lua-language-server-3.13.9-linux-x64.tar.gz \
+          curl -fsSL https://github.com/LuaLS/lua-language-server/releases/download/3.13.9/lua-language-server-3.13.9-linux-x64.tar.gz \
             | tar xz -C "$RUNNER_TEMP/luals"
 
-      - name: Check the arena tutorial
-        run: LUALS="$RUNNER_TEMP/luals/bin/lua-language-server" site/tutorial/test.sh
+      - name: Check Lua examples
+        run: LUALS="$RUNNER_TEMP/luals/bin/lua-language-server" bash tools/check-lua-examples.sh
 
   build:
     runs-on: ubuntu-latest

@@ -52,7 +52,7 @@ One flat table, the same for `world:display` and `h:set`. A property of another 
 
 | Key | Type | Notes |
 |---|---|---|
-| `transform` | `{t = {x,y,z}, l = quat, s = number or {x,y,z}, r = quat}` or 16 numbers | Translation, left rotation, scale, right rotation. A matrix is row-major with translation in elements 4, 8, 12. A quat is `{x=,y=,z=,w=}` or `{x,y,z,w}` |
+| `transform` | `{t = {x,y,z}, l = quat, s = number or {x,y,z}, r = quat}` or 16 numbers | Translation, left rotation, scale, right rotation. A matrix is row-major with translation in elements 4, 8, 12. A quat is a [`quat()`](/reference/math-api#quaternions) value or a plain `{x=,y=,z=,w=}` / `{x,y,z,w}` table |
 | `interp` | ticks | Time the client takes to reach a changed transform (and opacity, background, shadow). Default **0**. Every transform *change* restarts the interpolation; setting an identical transform sends nothing |
 | `teleport` | 0..59 | Smoothing of `moveTo`. Default 0 |
 | `billboard` | `fixed`, `vertical`, `horizontal`, `center` | Default `fixed` |
@@ -66,7 +66,7 @@ One flat table, the same for `world:display` and `h:set`. A property of another 
 | `item` | id, item table (`item_model`, ...) or item | `item` kind |
 | `mode` | `none`, `fixed`, `gui`, `ground`, `head`, `firstperson_lefthand`, ... | `item` kind |
 | `block` | block state string, e.g. `minecraft:oak_stairs[facing=north]` | `block` kind |
-| `text` | string (§ codes work), a text component table, or a [ref](/libraries/ref) or function yielding either | `text` kind. A ref or function keeps the text in sync until the display is removed ([binding rules](/libraries/ref#binding-to-sidebars-holograms-and-more)) |
+| `text` | string (§ codes work), a text component table, or a [ref](/libraries/ref) or function yielding either | `text` kind. A ref or function keeps the text in sync until the display is removed ([binding rules](/libraries/ref#binding-to-game-objects)) |
 | `background` | ARGB | `text` kind |
 | `opacity` | 0..255 | `text` kind |
 | `lineWidth`, `align` (`left`/`center`/`right`), `textShadow`, `seeThrough` | | `text` kind |

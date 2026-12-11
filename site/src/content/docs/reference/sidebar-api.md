@@ -28,7 +28,7 @@ player.sidebar = { lines = { "Line 1", "Line 2" } }
 player.sidebar = { visible = false }
 ```
 
-Title and lines accept [refs and functions](/libraries/ref#binding-to-sidebars-holograms-and-more). Only a changed line is resent.
+Title and lines accept [refs and functions](/libraries/ref#binding-to-game-objects). Only a changed line is resent.
 
 ```lua
 local kills = ref.new(0)
@@ -59,7 +59,7 @@ Reading `player.sidebar` returns a sidebar object:
 
 **type:** `string`
 
-Current title. Accepts a string, a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more).
+Current title. Accepts a string, a [ref or function](/libraries/ref#binding-to-game-objects).
 
 ### `sb.lines`
 

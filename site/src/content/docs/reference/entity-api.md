@@ -34,7 +34,7 @@ Entity type (e.g. `"minecraft:zombie"`).
 
 **type:** `string` or `nil`
 
-Accepts a string, a [ref or function](/libraries/ref#binding-to-sidebars-holograms-and-more); `nil` clears the name. The binding ends when the entity is removed and on script reload (for players, on disconnect).
+Accepts a string, a [ref or function](/libraries/ref#binding-to-game-objects); `nil` clears the name. The binding ends when the entity is removed and on script reload (for players, on disconnect).
 
 ```lua
 mob.customName = format.computed("§c{} HP", { hp })

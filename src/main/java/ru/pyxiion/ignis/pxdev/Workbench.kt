@@ -9,8 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import net.fabricmc.api.EnvType
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.server.MinecraftServer
 import ru.pyxiion.ignis.IgnisRuntime
 import ru.pyxiion.ignis.PxIgnis
@@ -1173,7 +1172,7 @@ class Workbench private constructor(
                 PxIgnis.logger.warn("$ENV_SOCKET_DIR must be absolute; the workbench stays off")
                 return null
             }
-            val loader = FabricLoader.getInstance()
+            val loader = Platform.host
             val roots = try {
                 ScriptRoots.configured(loader.gameDir, loader.configDir)
             } catch (_: Throwable) {
@@ -1183,7 +1182,7 @@ class Workbench private constructor(
                 Workbench(
                     directory,
                     instance,
-                    loader.environmentType == EnvType.CLIENT,
+                    loader.isClient,
                     loader.gameDir,
                     roots.firstOrNull(),
                 )

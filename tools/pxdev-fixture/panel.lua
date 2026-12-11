@@ -70,7 +70,7 @@ local function buildPanel(base, world)
         ui.col { gap = 0.1, pad = 0.1, align = "center",
             ui.text { "score {score}", args = { score = score }, id = "score", size = 0.3 },
             ui.button { "+1 (use or attack)", id = "plus", w = 3.6, h = 0.8,
-                onClick = function() score:inc() end },
+                onClick = function() score:inc(); mc.data.pxdev_fixture_score = score:get() end },
         },
     }
 end
@@ -138,6 +138,7 @@ register {
         removePanel()
         buildPlatform(base, player.world)
         score:set(0)
+        mc.data.pxdev_fixture_score = 0
         buildPanel(base, player.world)
         mc.data.pxdevFixture = { x = base.x, y = base.y, z = base.z, world = worldName }
 

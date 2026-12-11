@@ -1,4 +1,4 @@
----@meta ext:voice
+---@meta _
 
 -- ignis-voice: play .ogg / .wav files to players through a voice chat mod (Simple Voice Chat).
 -- local voice = require("ext:voice")

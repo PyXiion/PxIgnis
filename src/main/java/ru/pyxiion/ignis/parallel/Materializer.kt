@@ -6,6 +6,7 @@ import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.UpValue
 import ru.pyxiion.ignis.api.Vector
+import ru.pyxiion.ignis.api.Quat
 import java.util.IdentityHashMap
 
 /**
@@ -21,6 +22,7 @@ internal class Materializer(private val state: LuaState, private val shared: Sha
         is StdPath -> StdlibRegistry.resolve(state.globals, s.path)
         is Ref -> s.table
         is Vec -> Vector.of(s.x, s.y, s.z)
+        is QuatSnap -> Quat.of(s.x, s.y, s.z, s.w)
         is Shared -> shared.wrap(s.obj)
         is Tbl -> (memo[s] as LuaTable?) ?: table(s)
         is Fn -> (memo[s] as LuaClosure?) ?: function(s)

@@ -312,6 +312,7 @@ class LuaMcApi(
             "schedule" to this::luaSchedule.asVarArgFunction(),
             "scheduleRepeating" to this::luaScheduleRepeating.asVarArgFunction(),
             "cancelTask" to this::luaCancelTask.asVarArgFunction(),
+            "worlds" to RuntimeWorlds.library(server),
             "world" to this::luaGetWorld.asVarArgFunction(),
             "getEntity" to this::luaGetEntity.asVarArgFunction(),
             "getRegion" to this::luaGetRegion.asVarArgFunction(),

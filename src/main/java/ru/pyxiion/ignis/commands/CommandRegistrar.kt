@@ -37,7 +37,7 @@ class CommandRegistrar(
         "reply" to { args ->
             val source = args.arg(1).unwrap<CommandSourceStack>()
             val text = args.arg(2).tojstring()
-            if (!senderGone(source)) source.sendSuccess({ Component.literal(text) }, false)
+            if (!senderGone(source)) source.sendSuccess(java.util.function.Supplier { Component.literal(text) }, false)
             NIL
         },
         "fail" to { args -> throw CommandFailure(args.arg(2).tojstring()) },
@@ -289,7 +289,7 @@ class CommandRegistrar(
             source.sendFailure(Component.literal("You cannot use any subcommand of /${spec.syntax}."))
             return 0
         }
-        source.sendSuccess({ Component.literal(lines.joinToString("\n")) }, false)
+        source.sendSuccess(java.util.function.Supplier { Component.literal(lines.joinToString("\n")) }, false)
         return 1
     }
 

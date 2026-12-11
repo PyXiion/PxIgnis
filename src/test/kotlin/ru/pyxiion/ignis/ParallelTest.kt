@@ -8,6 +8,7 @@ import ru.pyxiion.luanova.vm2.Varargs
 import ru.pyxiion.ignis.api.AsyncLib
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.initQuatMeta
 import ru.pyxiion.ignis.runtime.installStdlib
 import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.ignis.storage.JsonBackend
@@ -66,8 +67,9 @@ class ParallelTest {
     }
 
     @BeforeTest
-    fun vecMeta() {
+    fun metas() {
         initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
     }
 
     /** Runs [script] as a coroutine to completion and returns the global `_result` table. */
@@ -310,6 +312,19 @@ class ParallelTest {
             """.trimIndent()
         )
         assertEquals(6, r.get(1).toint())
+    }
+
+    @Test
+    fun `quaternions are copied`() {
+        val r = run(
+            """
+            local f = async.parallel(function(q) return q * vec(1, 0, 0) end)
+            local rotated = f(math.quat.axis({0, 1, 0}, math.pi / 2))
+            _result = { rotated.x, rotated.z }
+            """.trimIndent()
+        )
+        assertEquals(0.0, r.get(1).todouble(), 1e-9)
+        assertEquals(-1.0, r.get(2).todouble(), 1e-9)
     }
 
     @Test

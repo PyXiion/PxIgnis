@@ -7,7 +7,7 @@ import java.util.EnumSet
 
 class LuaGoal(private val mob: Mob) : Goal() {
     init {
-        flags = EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP)
+        setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP))
     }
 
     private val alive: Boolean get() = mob.isAlive && !mob.isRemoved
@@ -19,7 +19,7 @@ class LuaGoal(private val mob: Mob) : Goal() {
 
     class Target(private val mob: Mob) : Goal() {
         init {
-            flags = EnumSet.of(Flag.TARGET)
+            setFlags(EnumSet.of(Flag.TARGET))
         }
 
         override fun canUse(): Boolean = mob.isAlive && !mob.isRemoved

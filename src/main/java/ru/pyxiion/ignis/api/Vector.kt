@@ -137,6 +137,7 @@ internal fun initVecMeta(meta: LuaTable) {
             vecTable(x1 - x2, y1 - y2, z1 - z2)
         })
         set("__mul", luaFunction { a, b ->
+            if (b is Quat) return@luaFunction quatRotate(b, resolveOperand(a))
             val (x1, y1, z1) = resolveOperand(a)
             val (x2, y2, z2) = resolveOperand(b)
             vecTable(x1 * x2, y1 * y2, z1 * z2)

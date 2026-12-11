@@ -1,6 +1,11 @@
 package ru.pyxiion.ignis
 
 import ru.pyxiion.ignis.api.RefLib
+import ru.pyxiion.ignis.api.MetaTableRegistry
+import ru.pyxiion.ignis.api.initQuatMeta
+import ru.pyxiion.ignis.api.initSpringMeta
+import ru.pyxiion.ignis.api.initVecMeta
+import ru.pyxiion.ignis.api.installMathExt
 import ru.pyxiion.ignis.sandbox.Vfs
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
@@ -99,6 +104,10 @@ class Ui3dLuaTest {
             end
             """.trimIndent()
         )
+        initVecMeta(MetaTableRegistry.VEC)
+        initQuatMeta(MetaTableRegistry.QUAT)
+        initSpringMeta(MetaTableRegistry.SPRING)
+        installMathExt(state.globals)
         val mods = mapOf("core:display" to "/display.lua", "core:format" to "/format.lua")
         val loaded = LuaValue.tableOf()
         state.globals.set("package_loaded", loaded)
@@ -313,6 +322,101 @@ class Ui3dLuaTest {
         local viewer = player(0, 64, -3, 0, 0, 1)
         mc.players[1] = viewer
     """.trimIndent() + "\n"
+
+    @Test
+    fun `input and hover share world and line of sight and expose measured positions`() {
+        run(
+            """
+            local calls = {}
+            local panel = ui.panel {
+                at = { x = 0, y = 64, z = 0 }, width = 2, height = 1,
+                world = world, facing = "south", reach = 4,
+            } { ui.button { "Port", id = "slot", w = 2, h = 1,
+                onClick = function(p, e) calls[#calls + 1] = { p, e } end } }
+            local a = player(0.2, 64.1, 3, 0, 0, -2)
+            a.world = world
+            mc.players = { a }
+            local click = shield()
+            rayResult = { hit = { x = 0.2, y = 64.1, z = 1 } }
+            click.click(a, "main")
+            click.attack(a)
+            tick(1)
+            eq(#calls, 0, "block in front rejects click and attack")
+            eq(withBackground(0xFF565656), 0, "hover also rejected")
+
+            rayResult = { hit = { x = 0.2, y = 64.1, z = -0.2 } }
+            click.click(a, "off"); eq(#calls, 0)
+            click.click(a, "main")
+            click.attack(a)
+            eq(#calls, 2)
+            local use, attack = calls[1][2], calls[2][2]
+            eq(calls[1][1], a, "legacy first argument")
+            eq(use.action, "use"); eq(use.hand, "main")
+            eq(attack.action, "attack"); eq(attack.hand, nil)
+            near(use.hit.x, 0.2); near(use.hit.y, 64.1); near(use.hit.z, 0)
+            near(use.x, 1.2); near(use.y, 0.4); near(use.distance, 3)
+
+            rayResult = nil
+            a.eyePos.z = 6
+            click.click(a, "main"); eq(#calls, 2, "reach uses blocks even for an unnormalised direction")
+            a.eyePos.z = -3; a.dir.z = 1
+            click.attack(a); eq(#calls, 2, "back side rejected")
+            a.eyePos.z = 3; a.dir.z = -1
+            a.world = { name = world.name }; world.players = {}
+            click.click(a, "main"); eq(#calls, 2, "same path in another namespace")
+            world.players = { a }
+            click.click(a, "main"); eq(#calls, 3, "matching live world membership")
+            panel:remove()
+            click.attack(a); eq(#calls, 3, "stale shield ignored")
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `private frame snapshots and allowed input guard before a toggle changes`() {
+        run(
+            """
+            local a = player(0, 64, 3, 0, 0, -1)
+            local outsider = player(0.1, 64, 3, 0, 0, -1)
+            a.world, outsider.world = world, world
+            mc.players = { a }
+            local flag, event = ref.new(false), nil
+            local panel = ui.panel { at = { x = 0, y = 64, z = 0 }, world = world, input = "use" } (function()
+                return ui.toggle { id = "port", w = 1.1, h = 0.44, value = flag,
+                    onChange = function(value, p, e)
+                        assert(value and p == a)
+                        event = e
+                    end }
+            end)
+            local click = shield()
+            click.click(outsider, "main"); eq(flag:get(), false, "wrong private viewer")
+            click.attack(a); eq(flag:get(), false, "excluded attack cannot flip the ref")
+            click.click(a, "main"); eq(flag:get(), true); eq(event.action, "use")
+            eq(panel:frame(outsider), nil)
+            local frame = panel:frame(a)
+            local r = panel:get("port", a).rect
+            near(frame.w, 1.1); near(frame.h, 0.44)
+            local o = ui.offset(frame, r.x + r.w / 2 - frame.w / 2,
+                frame.h / 2 - (r.y + r.h / 2), 0.03)
+            near(o.x, 0); near(o.y, 0); near(o.z, 0.03)
+            frame.w, frame.o.y = 99, 0
+            near(panel:frame(a).w, 1.1); near(panel:frame(a).o.y, 64)
+            panel:get("port", a):set { w = 1.4 }
+            near(panel:frame(a).w, 1.4)
+            panel:remove()
+            eq(panel:frame(a), nil); eq(panel:get("port", a), nil)
+
+            local calls = 0
+            local q = ui.panel { at = { x = 0, y = 64, z = 0 }, world = world, input = "attack" } {
+                ui.button { "Hit", onClick = function(p, e) calls = calls + 1; eq(e.action, "attack") end },
+            }
+            shield().click(a, "main"); eq(calls, 0)
+            shield().attack(a); eq(calls, 1)
+            local ok = pcall(ui.panel, { at = q.at, input = "banana" })
+            eq(ok, false)
+            """.trimIndent()
+        )
+    }
 
     @Test
     fun `hover needs a plane hit and no block in between, click goes through the shield`() {
@@ -1606,4 +1710,43 @@ class Ui3dLuaTest {
             """.trimIndent()
         )
     }
+    @Test
+    fun `private panels read the authoritative roster once per tick`() {
+        run(
+            """
+            local reads, wrapped = 0, 0
+            setmetatable(world, { __index = function(_, key)
+                if key == "players" then
+                    reads = reads + 1
+                    local roster = {}
+                    for _, p in ipairs(mc.players) do
+                        if p.uuid ~= "other-world" then
+                            wrapped = wrapped + 1
+                            roster[#roster + 1] = p
+                        end
+                    end
+                    return roster
+                end
+            end })
+            for i = 1, 100 do
+                local p = player(i + 100, 64, 3, 0, 0, -1)
+                p.world = { name = world.name } -- live wrappers are fresh tables
+                mc.players[#mc.players + 1] = p
+            end
+            local visitor = player(0, 64, 3, 0, 0, -1)
+            visitor.uuid = "other-world"
+            visitor.world = { name = world.name } -- same path, a different namespace
+            mc.players[#mc.players + 1] = visitor
+            local p = ui.panel { at = { x = 0, y = 64, z = 0 }, world = world, range = 10 } (function()
+                error("no players from this world are within range")
+            end)
+            eq(next(p.instances), nil)
+            reads, wrapped = 0, 0
+            tick(1)
+            eq(reads, 1); eq(wrapped, 100); eq(next(p.instances), nil)
+            p:remove()
+            """.trimIndent()
+        )
+    }
+
 }

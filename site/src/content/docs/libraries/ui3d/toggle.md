@@ -5,7 +5,7 @@ description: ui.toggle - an on/off switch that writes a Ref on click.
 
 ```lua
 ui.toggle(value)
-ui.toggle { value = ref|boolean, onChange = fn(new, player), disabled = }
+ui.toggle { value = ref|boolean, onChange = fn(new, player, event), disabled = }
 ```
 
 ```lua
@@ -26,7 +26,7 @@ A click flips the value: a `Ref` is written with `set`; a plain value or a funct
 | `on` | ARGB integer | style `on` (`0xFF33CC33`) | yes | Track colour while on. |
 | `fg` | ARGB integer | style `fg` (white) | yes | Knob. |
 | `style` | string | `"toggle"` | yes | Style name. |
-| `onChange` | `fun(new: boolean, player)` | | no | Called after the value changes. |
+| `onChange` | `fun(new: boolean, player, event)` | | no | Called after the value changes. |
 
 Plus the [common props](/libraries/ui3d/layout#common-props). The natural size is 0.4 x 0.2 blocks. `onClick` is not
 read by toggles.
@@ -36,3 +36,5 @@ read by toggles.
 A toggle has hover and disabled looks and no press look; a click plays its press sound. See [Styles](/libraries/ui3d/styles) and [hover and press](/libraries/ui3d/panel#hover-and-press).
 
 See also: [Button](/libraries/ui3d/button), [Bar](/libraries/ui3d/bar).
+
+See [panel input and event fields](/libraries/ui3d/panel#clicks). Existing callbacks may ignore the event.

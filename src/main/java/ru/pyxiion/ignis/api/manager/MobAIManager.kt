@@ -13,7 +13,7 @@ import ru.pyxiion.ignis.Compat
 import ru.pyxiion.ignis.PxIgnis
 import ru.pyxiion.ignis.api.util.LuaGoal
 import ru.pyxiion.ignis.api.wrapper.MobWrap
-import ru.pyxiion.ignis.mixins.MobEntityMixin
+import ru.pyxiion.ignis.Platform
 import ru.pyxiion.ignis.runtime.ScriptErrors
 import ru.pyxiion.ignis.runtime.ScriptWatchdog
 import java.util.UUID
@@ -83,10 +83,12 @@ object MobAIManager {
     }
 
     private fun applyBehaviour(mob: Mob, id: String?, fn: LuaFunction) {
-        val mixin = mob as MobEntityMixin
+        val host = Platform.host
+        val goals = host.goalSelector(mob)
+        val targets = host.targetSelector(mob)
 
-        mixin.goalSelector.availableGoals.toList().forEach { mixin.goalSelector.removeGoal(it.goal) }
-        mixin.targetSelector.availableGoals.toList().forEach { mixin.targetSelector.removeGoal(it.goal) }
+        goals.availableGoals.toList().forEach { goals.removeGoal(it.goal) }
+        targets.availableGoals.toList().forEach { targets.removeGoal(it.goal) }
 
         // The Brain is left alone: Brain.removeAllBehaviors() is not undone when the AI is detached, so a villager
         // or piglin would stay without behaviour for good. Brain-driven mobs get the Lua goal next to their own.
@@ -94,8 +96,8 @@ object MobAIManager {
         val goal = LuaGoal(mob)
         val targetGoal = LuaGoal.Target(mob)
 
-        mixin.goalSelector.addGoal(0, goal)
-        mixin.targetSelector.addGoal(0, targetGoal)
+        goals.addGoal(0, goal)
+        targets.addGoal(0, targetGoal)
 
         val state = LuaTable()
         mobWrappers[mob.uuid] = MobWrap.wrap(mob)
@@ -107,10 +109,12 @@ object MobAIManager {
     private fun detach(mob: Mob): Boolean {
         val entry = activeMobs.remove(mob.uuid) ?: return false
 
-        val mixin = mob as MobEntityMixin
-        mixin.goalSelector.removeGoal(entry.goal)
-        mixin.targetSelector.removeGoal(entry.targetGoal)
-        mixin.invokeInitGoals()
+        val host = Platform.host
+        val goals = host.goalSelector(mob)
+        val targets = host.targetSelector(mob)
+        goals.removeGoal(entry.goal)
+        targets.removeGoal(entry.targetGoal)
+        host.restoreGoals(mob)
         mobWrappers.remove(mob.uuid)
 
         return true
@@ -152,9 +156,11 @@ object MobAIManager {
     fun onEntityRemove(mob: Mob) {
         val entry = activeMobs[mob.uuid] ?: return
         try {
-            val mixin = mob as MobEntityMixin
-            mixin.goalSelector.removeGoal(entry.goal)
-            mixin.targetSelector.removeGoal(entry.targetGoal)
+            val host = Platform.host
+            val goals = host.goalSelector(mob)
+            val targets = host.targetSelector(mob)
+            goals.removeGoal(entry.goal)
+            targets.removeGoal(entry.targetGoal)
         } catch (e: Throwable) {
             PxIgnis.logger.debug("MobAI: removing goals of {} failed: {}", mob.uuid, e.toString())
         }

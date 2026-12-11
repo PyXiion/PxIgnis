@@ -6,7 +6,8 @@ import net.minecraft.commands.CommandBuildContext
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.server.MinecraftServer
 import ru.pyxiion.ignis.checkPermission
-import ru.pyxiion.ignis.mixins.CommandNodeMixin
+import ru.pyxiion.ignis.Platform
+import com.mojang.brigadier.tree.CommandNode
 import ru.pyxiion.ignis.types.LuaArgumentType
 
 class LuaCommandManager(
@@ -61,10 +62,10 @@ class LuaCommandManager(
         isRegistered = true
         commands = LinkedHashMap(trie.build())
         val dispatcher = server.commands.dispatcher
-        val root = dispatcher.root as CommandNodeMixin
+        val root = dispatcher.root
         commands.forEach { (k, v) ->
-            if (root.children.containsKey(k)) {
-                originalNodes.putIfAbsent(k, root.children[k] as LiteralCommandNode<CommandSourceStack>)
+            if (Platform.host.commandChildren(root).containsKey(k)) {
+                originalNodes.putIfAbsent(k, Platform.host.commandChildren(root)[k] as LiteralCommandNode<CommandSourceStack>)
                 detach(root, k)
             }
             dispatcher.root.addChild(v)
@@ -73,7 +74,7 @@ class LuaCommandManager(
     }
 
     fun clear() {
-        val root = (server.commands.dispatcher.root as CommandNodeMixin)
+        val root = server.commands.dispatcher.root
 
         if (isRegistered) {
             commands.forEach { (k, _) ->
@@ -100,15 +101,15 @@ class LuaCommandManager(
     }
 
     /** Removes the root literal [name] from the dispatcher, so a script command can take its place. */
-    private fun detach(root: CommandNodeMixin, name: String) {
-        root.children.remove(name)
-        root.literals.remove(name)
+    private fun detach(root: CommandNode<CommandSourceStack>, name: String) {
+        Platform.host.commandChildren(root).remove(name)
+        Platform.host.commandLiterals(root).remove(name)
     }
 
     /** Puts [node] back under the root literal [name]. */
-    private fun attach(root: CommandNodeMixin, name: String, node: LiteralCommandNode<CommandSourceStack>) {
-        root.children[name] = node
-        root.literals[name] = node
+    private fun attach(root: CommandNode<CommandSourceStack>, name: String, node: LiteralCommandNode<CommandSourceStack>) {
+        Platform.host.commandChildren(root)[name] = node
+        Platform.host.commandLiterals(root)[name] = node
     }
 }
 

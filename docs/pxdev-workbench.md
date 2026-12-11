@@ -36,7 +36,7 @@ printf '%s\n' 'return room.x, room.y, room.z' | ./pxdev repl --home builder
 
 Each line is a Lua chunk. End a line with `\` to continue it. Use `return` to inspect values, `print` to write to the submission's `output`, and `:quit` to leave.
 
-REPL globals persist across submissions and CLI disconnects without assigning to project globals by default. This is a namespace, not a security boundary. Use `:token` and `repl --session TOKEN` to require the same runtime generation on reconnect. An applied reload, integrated-world close, or home shutdown invalidates old bindings and pending requests. A rejected reload preserves them. Cancellation does not roll back actions that have already reached Minecraft.
+REPL globals persist across submissions and CLI disconnects without assigning to project globals by default. This is a namespace, not a security boundary. Use `repl --workspace NAME` to give a person or agent its own persistent globals; the default workspace is `repl`. Use `:token` and `repl --if-generation TOKEN` to require the same runtime generation on reconnect (`--session TOKEN` is an alias). A piped REPL reports each reply and exits nonzero if any submitted chunk failed; an interactive REPL continues after a chunk error. An applied reload, integrated-world close, or home shutdown invalidates old bindings and pending requests. A rejected reload preserves them. Cancellation does not roll back actions that have already reached Minecraft.
 
 ## Edit and export a structure
 
@@ -117,3 +117,18 @@ else:
 Each execution includes Ignis diagnostics with an instance, severity, context, and sequence. An event handler's error is a diagnostic; it does not fail an otherwise successful chunk. An uncaught error in the chunk appears in `error` alongside any captured output.
 
 Use `:diagnostics` in the REPL to read the retained stream. It reports a gap if events expired before the last cursor. `pxdev logs NAME` reads the underlying process log.
+
+## Confirm effects, not input acknowledgements
+
+`scenario` runs named steps in a JSON manifest. Each step has an optional `input` Lua file submitted **once**, then a required `check` Lua file submitted until it returns `true` or reaches the deadline. Checks start fresh each time and should be read-only/idempotent. Return a Boolean followed by optional serializable evidence, e.g. `return observed == expected, {score = observed}`. Named files resolve relative to the manifest. Set `timeout_ms` (default 5000; begins before input), `poll_ms` (default 100), and `client` for a best-effort failure screenshot. A lost reply does not roll back gameplay and input is never automatically retried. The runner pins the home generation before submitting input. A reload or restart aborts with JSON status `generation_changed` and expected/observed tokens; no check can pass using a new generation. The optional failure frame is observational and may depict the replacement generation (its receipt retains the token).
+
+Start the dedicated home with `--scripts tools/pxdev-fixture`, start and join a client named `alice`, then run:
+
+```sh
+./pxdev scenario --home dev --artifacts ./proof tools/pxdev-fixture/scenarios/button.json
+./pxdev scenario --home dev --artifacts ./proof tools/pxdev-fixture/scenarios/button-timeout.json
+```
+
+These fixtures set up a real UI3D button. The first verifies the server's score after a client use input. The second deliberately aims away after the first press and expects a score of 2, so the final step must time out without a second score. Use a fresh disposable environment, not a production server. Screenshot collection is best effort and has its own five-second timeout; it does not turn a failure into success.
+
+The command emits one JSON receipt. Completed steps include elapsed milliseconds, attempts, input and last check (including their diagnostics/cursors). A failing step stops the run with exit 1 and includes bounded home/client log tails and a failure image reference when available. The image paths are under a per-run subdirectory of `--artifacts`.
