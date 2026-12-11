@@ -35,6 +35,37 @@ register {
 
 Each player can have one active `core:dialog` screen at a time; showing another replaces the previous one. Dialogs never pause the game.
 
+## Before joining the world
+
+Use [`player.connect`](/reference/events#event-reference) to choose a dialog during configuration. Read the login
+profile and persistent data from `e.connection` before deciding what to show.
+
+```lua
+local dialog = require "core:dialog"
+
+mc.on("player.connect", function(e)
+    local conn = e.connection
+    if conn.data.acceptedRules then return end
+
+    dialog.show(conn, {
+        title = "Server rules",
+        body = { "Keep public builds intact. Ask before editing another player's build." },
+        buttons = {
+            dialog.button("I accept", function(conn)
+                conn.data.acceptedRules = true -- Configuration continues after this callback.
+            end),
+        },
+    })
+end)
+```
+
+For a whitelist application, keep approvals in `mc.data` so staff can review them while applicants are offline.
+Disable the vanilla whitelist and check approvals in your handler. Minecraft checks the vanilla whitelist before
+configuration, so it rejects unlisted players before `player.connect` can show them a form.
+
+See [connection dialog examples](/examples/connection-dialogs) for a complete application workflow, a join challenge,
+and first-join character selection.
+
 ## Reference
 
 ### `dialog.show(player, spec)`
@@ -49,6 +80,23 @@ Each player can have one active `core:dialog` screen at a time; showing another 
 | `inputs` | List of `dialog.text/number/option/bool(...)` |
 | `buttons` | List of `dialog.button/command/link/copy(...)`; `nil`/`false` entries are skipped |
 | `onClose` | `function(player, reason)` called if closed without clicking a button |
+
+### `dialog.show(connection, spec)`
+
+Selects a dialog during `player.connect`. The first selection in event priority order wins. The call returns `true`
+if it selected the dialog and `false` if one is already selected. The server sends it after event dispatch if the event
+is still uncancelled.
+
+Include at least one `dialog.button`. Its callback receives `(connection, values)`. A closing button resumes
+configuration after the callback returns. `after = "keep"` leaves the dialog open, and `dialog.show(connection, spec)`
+inside a button callback opens a follow-up before configuration resumes.
+
+The server validates replies before closing the screen. Invalid replies leave the dialog active. Configuration dialogs
+support server, link, and copy buttons. `dialog.command` and `dialog.close` are for in-game dialogs.
+
+Call `connection:kick(reason)` in a button callback to reject the answer. Escape, script reload, and handler errors
+disconnect a player held at a dialog. The entire dialog flow has two minutes from the first screen. Select dialogs and
+follow-ups before the callback first yields.
 
 ### Body items
 

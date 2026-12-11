@@ -45,6 +45,7 @@ object GlobalEvents {
             EventDef("server_stop", false),
             EventDef("tick", false),
 
+            EventDef("player.connect", true),
             EventDef("player.login", true),
             EventDef("player.join", false),
             EventDef("player.leave", false),

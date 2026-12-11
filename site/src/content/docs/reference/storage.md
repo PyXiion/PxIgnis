@@ -17,12 +17,16 @@ ctx.player.data.coins = (ctx.player.data.coins or 0) + 100
 
 Data tables behave like ordinary Lua tables and support nested writes (`data.stats.kills = 5`). Assign `nil` to delete a key.
 
+In [`player.connect`](/reference/events#event-reference), `e.connection.data` opens the same persistent data by UUID
+before world entry. Use it during the connection event and its dialog callbacks.
+
 ## Saving
 
 Data is written to disk automatically on:
 
 - Server stop
 - Player disconnect (per-player data only)
+- The configuration dialog flow ends (the connecting player's data)
 - `/ignis reload`
 - Every 5 minutes (only modified tables)
 - `player:saveData()` (writes that player's table immediately if modified)

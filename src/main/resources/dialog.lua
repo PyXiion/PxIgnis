@@ -18,6 +18,11 @@
 -- (`player.custom_click`); clicks with a stale or foreign token are dropped, and input values are checked against
 -- the spec (length, range and step, option ids) before a handler runs. The vanilla layer is `player:showDialog`.
 --
+-- Before a player exists, `dialog.show(connection, spec)` selects the dialog of a `player.connect` handler: the
+-- first selection wins, the server sends it after the event dispatch (a cancellation wins over it), and a button
+-- handler that returns normally resumes configuration. The `_connectSelected`/`_connectClick` entries below are
+-- the server side of that gate; scripts do not call them.
+--
 -- A button label is a string or a text component table (the shape `mc.createItem` names and tellraw use), so a
 -- button can carry an icon:
 --   dialog.button({ text = "", extra = { dialog.sprite("minecraft:item/diamond"), " Buy" } }, fn)
@@ -27,6 +32,12 @@
 local dialog = {}
 
 local current = {} -- player.uuid -> the active dialog
+-- Connection dialogs are keyed by the connection object itself, never by UUID: a reconnect is a new object.
+local gates = setmetatable({}, { __mode = "k" }) -- connection -> the active config dialog
+local selecting = setmetatable({}, { __mode = "k" }) -- connection -> the dialog selected during player.connect
+local followups = setmetatable({}, { __mode = "k" }) -- connection -> the dialog a button callback selected next
+local callbacks = setmetatable({}, { __mode = "k" }) -- connection -> true while its button callback runs
+local closed = setmetatable({}, { __mode = "k" }) -- connection -> true once its gate ended without a dialog
 local ID_PREFIX = "pxignis:d/"
 local MAX_TEXT = 32
 
@@ -227,15 +238,22 @@ end
 local function finish(d, reason)
     if d.done then return end
     d.done = true
-    if current[d.uuid] == d then current[d.uuid] = nil end
+    if d.connection then
+        if gates[d.target] == d then gates[d.target] = nil end
+        if selecting[d.target] == d then selecting[d.target] = nil end
+        if followups[d.target] == d then followups[d.target] = nil end
+    elseif current[d.uuid] == d then
+        current[d.uuid] = nil
+    end
     if d.onClose then
-        local ok, err = pcall(d.onClose, d.player, reason)
+        local ok, err = pcall(d.onClose, d.target, reason)
         if not ok then warn("onClose: " .. tostring(err)) end
     end
 end
 
-function dialog.show(player, spec)
-    need(type(spec) == "table", "show(player, spec): spec must be a table")
+-- Builds the record [d] and its vanilla JSON from [spec] for [target]; raises on a bad spec, nothing is sent.
+local function build(target, spec, isConnection)
+    need(type(spec) == "table", "show(target, spec): spec must be a table")
     need(type(spec.title) == "string" or type(spec.title) == "table", "a dialog needs a title: a string or a text component table")
     need(spec.onClose == nil or type(spec.onClose) == "function", "onClose must be a function")
 
@@ -250,11 +268,21 @@ function dialog.show(player, spec)
     for _, entry in ipairs(entries(spec.body, "body")) do body[#body + 1] = bodyJson(entry) end
 
     local buttons = entries(spec.buttons, "buttons")
+    if isConnection then
+        local serverButtons = 0
+        for _, b in ipairs(buttons) do
+            need(type(b) == "table" and b._kind ~= "command",
+                "a dialog for a connection cannot have command buttons: there is no player yet")
+            if b._kind == "button" then serverButtons = serverButtons + 1 end
+        end
+        need(serverButtons >= 1, "a dialog for a connection needs at least one dialog.button")
+    end
     local canEscape = spec.canEscape ~= false
     local escapeAction = { type = "minecraft:dynamic/custom", id = ID_PREFIX .. token .. "/x" }
 
     local d = {
-        uuid = player.uuid, player = player, token = token, inputs = inputs, actions = {},
+        uuid = not isConnection and target.uuid or nil, target = target, connection = isConnection,
+        token = token, inputs = inputs, actions = {},
         onClose = spec.onClose, done = false,
     }
     local buttonJsons = {}
@@ -264,7 +292,8 @@ function dialog.show(player, spec)
             d.actions[i] = { kind = b._kind, fn = b.fn, command = b.command, after = b.opts.after or "wait" }
         end
     end
-    d.vanilla = (#buttons == 0) and "close" or vanillaAfter(buttons)
+    -- Keep a configuration screen visible until the server accepts its answer.
+    d.vanilla = isConnection and "none" or ((#buttons == 0) and "close" or vanillaAfter(buttons))
 
     local json = {
         title = spec.title, external_title = spec.externalTitle, can_close_with_escape = canEscape, pause = false,
@@ -284,7 +313,36 @@ function dialog.show(player, spec)
         if canEscape then json.exit_action = { label = "x", action = escapeAction } end
     end
 
-    player:showDialog(json)
+    d.json = json
+    return d
+end
+
+local function isConnection(target)
+    return type(target) == "table" and rawget(target, "__pxrp_type") == "connection"
+end
+
+-- During `player.connect` this only selects: the server sends the selection after the dispatch, so a
+-- cancellation wins. Inside a button callback it schedules the follow-up the server sends right after.
+-- Returns true when this call selected the dialog, false when the connection already has one (or had one).
+local function showConnection(conn, spec)
+    if rawget(conn, "__pxrp_disconnected") then return false end
+    if callbacks[conn] then
+        if followups[conn] then return false end
+        followups[conn] = build(conn, spec, true)
+        return true
+    end
+    if selecting[conn] or gates[conn] or closed[conn] then return false end
+    selecting[conn] = build(conn, spec, true)
+    return true
+end
+
+function dialog.show(target, spec)
+    if isConnection(target) then
+        return showConnection(target, spec)
+    end
+    need(type(target) == "table", "show(player, spec): a player is expected")
+    local d = build(target, spec, false)
+    target:showDialog(d.json)
 
     local old = current[d.uuid]
     if old then finish(old, "replaced") end
@@ -292,11 +350,14 @@ function dialog.show(player, spec)
 end
 
 --- Closes the player's dialog from this library, if any (onClose gets "closed").
-function dialog.close(player)
-    local d = current[player.uuid]
+function dialog.close(target)
+    if isConnection(target) then
+        error("dialog.close: a connection dialog ends through its buttons, not dialog.close", 2)
+    end
+    local d = current[target.uuid]
     if d then
         finish(d, "closed")
-        player:closeDialog()
+        target:closeDialog()
     end
 end
 
@@ -394,6 +455,100 @@ mc.on("player.custom_click", function(e)
     if not ok then error(result, 0) end
 end)
 
+-- ---------------------------------------------------------------------------
+-- The connection gate: the server calls these around `player.connect` dispatch and config-phase clicks.
+-- Outcomes: "keep" (still gated), "resume" (admit), "followup" + json, "disconnect" + reason, "error" + detail.
+-- ---------------------------------------------------------------------------
+
+--- The dialog [conn] selected during dispatch, as vanilla JSON, or nil. Called once by the server after it.
+function dialog._connectSelected(conn)
+    local d = selecting[conn]
+    selecting[conn] = nil
+    if not d then
+        closed[conn] = true
+        return nil
+    end
+    gates[conn] = d
+    return d.json
+end
+
+function dialog._connectClick(conn, id, payload)
+    local token, n = tostring(id):match("^" .. ID_PREFIX .. "(%x+)/(%w+)$")
+    if not token then return "keep" end
+    local d = gates[conn]
+    if not d or d.token ~= token or d.done then return "keep" end -- stale or foreign
+
+    if n == "x" then
+        closed[conn] = true
+        finish(d, "escape")
+        return "disconnect", "Dialog closed."
+    end
+    local action = d.actions[tonumber(n)]
+    if not action then
+        warn(conn.name .. ": click on an unknown dialog button '" .. n .. "'")
+        return "keep"
+    end
+    local values, err = validate(d.inputs, payload)
+    if not values then
+        -- A malformed reply cannot finish the gate: the dialog stays up for a well-formed one.
+        warn(conn.name .. ": dialog click dropped, " .. err)
+        return "keep"
+    end
+
+    local keep = action.after == "keep"
+    if not keep then
+        d.done = true
+        if gates[conn] == d then gates[conn] = nil end
+    end
+
+    callbacks[conn] = true
+    local ok, result = pcall(action.fn, conn, values)
+    callbacks[conn] = nil
+
+    if not ok then
+        d.done = true
+        if gates[conn] == d then gates[conn] = nil end
+        followups[conn] = nil
+        closed[conn] = true
+        return "error", tostring(result)
+    end
+    if rawget(conn, "__pxrp_disconnected") then -- the callback kicked this connection
+        if gates[conn] == d then gates[conn] = nil end
+        followups[conn] = nil
+        closed[conn] = true
+        return "keep"
+    end
+
+    local nextDialog = followups[conn]
+    if nextDialog then
+        followups[conn] = nil
+        local old = gates[conn]
+        if old and old ~= nextDialog then finish(old, "replaced") end
+        gates[conn] = nextDialog
+        return "followup", nextDialog.json
+    end
+    if keep then return "keep" end
+    closed[conn] = true
+    return "resume"
+end
+
+-- A client that vanished mid-dialog never clicks again: drop its records once the server marks the wrapper.
+mc.on("tick", function()
+    if not (next(gates) or next(selecting) or next(followups)) then return end
+    local function sweep(t)
+        local gone = {}
+        for conn in pairs(t) do
+            if rawget(conn, "__pxrp_disconnected") then gone[#gone + 1] = conn end
+        end
+        for _, conn in ipairs(gone) do t[conn] = nil end
+    end
+    sweep(gates)
+    sweep(selecting)
+    sweep(followups)
+    sweep(callbacks)
+    sweep(closed)
+end)
+
 mc.on("player.leave", function(e)
     local d = current[e.player.uuid]
     if d then finish(d, "leave") end
@@ -401,9 +556,16 @@ end)
 
 mc.on("uninit", function()
     for _, d in pairs(current) do
-        pcall(d.player.closeDialog, d.player)
+        pcall(d.target.closeDialog, d.target)
         finish(d, "reload")
     end
+    local held = {}
+    for _, d in pairs(gates) do held[#held + 1] = d end
+    for _, d in pairs(selecting) do held[#held + 1] = d end
+    for _, d in ipairs(held) do
+        pcall(function() d.target:kick("Server reloading.") end)
+    end
+    for _, d in ipairs(held) do finish(d, "reload") end
 end)
 
 return dialog

@@ -12,6 +12,7 @@
     "StructureTemplateMixin",
     "ServerPlayNetworkHandlerMixin",
     "ServerCommonPacketListenerMixin",
+    "ServerConfigurationPacketListenerMixin",
     "PackRepositoryMixin",
     "LivingEntityConsumeMixin",
     "LivingEntityHurtMixin",

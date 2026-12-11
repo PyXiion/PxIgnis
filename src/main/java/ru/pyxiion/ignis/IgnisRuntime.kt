@@ -65,8 +65,14 @@ class IgnisRuntime(val server: MinecraftServer, private val workbench: Workbench
     /** The scripts' state; valid while [loaded]. */
     val luaState: LuaState get() = environment.luaState
 
+    /** The scripts' state, or null while none is loaded. */
+    val luaStateOrNull: LuaState? get() = environment.luaStateOrNull
+
     /** `core:ref` of the current Lua state. */
     val refs: RefLib get() = environment.refs
+
+    /** Bumped by every script reload; connection gates from an older generation are stale. */
+    val stateGeneration: Long get() = environment.generation
     val modScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val eventManager = EventBus("", GlobalEvents.CATALOG, { environment.luaStateOrNull })
     val containers = ContainerManager()

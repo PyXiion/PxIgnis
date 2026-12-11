@@ -51,6 +51,9 @@ object DialogApi {
         decode(registries, spec)
     }
 
+    /** The decoded dialog of [spec], for showing it where there is no player yet (the configuration phase). */
+    fun decodeDialog(registries: HolderLookup.Provider, spec: LuaTable): Dialog = decode(registries, spec)
+
     /** Dialog fields that hold a text component. A string stays a string; a table goes through [Text]. */
     private val COMPONENT_KEYS = setOf("title", "external_title", "label", "tooltip", "contents", "display")
 

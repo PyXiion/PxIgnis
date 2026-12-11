@@ -30,6 +30,21 @@ function Event:cancel(reason) end
 ---@class PlayerEvent : Event
 ---@field player Player
 
+---A client that is still in configuration: it has no player yet. Identity comes from the login profile.
+---@class Connection
+---@field uuid string         -- the login profile UUID
+---@field name string         -- the login profile name
+---@field locale string       -- client language, e.g. "en_us"
+---@field data table<string, any>  -- the UUID's persistent player data (the same table as `player.data` later)
+local Connection = {}
+
+---Disconnects this connection. Use inside a dialog button callback to reject the submitted answer.
+---@param reason? string
+function Connection:kick(reason) end
+
+---@class PlayerConnectEvent : Event
+---@field connection Connection
+
 ---@class PlayerRespawnEvent : PlayerEvent
 ---@field alive boolean  -- true when returning from the End, false after death
 
@@ -132,6 +147,7 @@ function Event:cancel(reason) end
 ---@overload fun(event: '"server_start"', handler: fun(e: Event), opts?: EventOptions): integer
 ---@overload fun(event: '"server_stop"', handler: fun(e: Event), opts?: EventOptions): integer
 ---@overload fun(event: '"tick"', handler: fun(e: Event), opts?: EventOptions): integer
+---@overload fun(event: '"player.connect"', handler: fun(e: PlayerConnectEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"player.login"', handler: fun(e: PlayerEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"player.join"', handler: fun(e: PlayerEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"player.leave"', handler: fun(e: PlayerEvent), opts?: EventOptions): integer

@@ -248,7 +248,7 @@ function Async.fetch(request) end
 ---@field inputs? (DialogEntry|false)[]
 ---@field buttons? (DialogEntry|false|nil)[]
 ---Called once when the dialog ends without a button: "escape", "replaced", "leave", "reload", "closed" or "invalid".
----@field onClose? fun(player: Player, reason: string)
+---@field onClose? fun(target: Player|Connection, reason: string)
 
 ---@class DialogLib
 local Dialog = {}
@@ -256,6 +256,7 @@ local Dialog = {}
 ---Shows a dialog; the previous dialog of this player from this library ends ("replaced").
 ---@param player Player
 ---@param spec DialogSpec
+---@overload fun(connection: Connection, spec: DialogSpec): boolean  -- during `player.connect`: selects the dialog (sent after the dispatch) and returns false when one is already selected; inside a button callback: schedules the follow-up
 function Dialog.show(player, spec) end
 
 ---Closes the player's dialog from this library ("closed").
@@ -296,9 +297,9 @@ function Dialog.option(key, label, options, opts) end
 ---@return DialogEntry
 function Dialog.bool(key, label, opts) end
 
----A button whose handler gets the player and the checked input values by key.
+---A button whose handler gets the player (or the connection, before the world) and the checked input values by key.
 ---@param label string|TextComponent  -- a string, or a component: `{ text = "", extra = { Dialog.sprite(...), " Buy" } }`
----@param fn fun(player: Player, values: table)
+---@param fn fun(target: Player|Connection, values: table)
 ---@param opts? DialogButtonOpts
 ---@return DialogEntry
 function Dialog.button(label, fn, opts) end
