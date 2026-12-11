@@ -4,9 +4,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.server.MinecraftServer
-import me.lucko.fabric.api.permissions.v0.Permissions
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
@@ -49,8 +48,8 @@ class IgnisRuntime(val server: MinecraftServer, private val workbench: Workbench
     /** Registries of the running server (data component codecs need them). */
     val registries: net.minecraft.core.HolderLookup.Provider get() = server.registryAccess()
 
-    private val configDir = FabricLoader.getInstance().configDir
-    private val gameDir = FabricLoader.getInstance().gameDir
+    private val configDir = Platform.host.configDir
+    private val gameDir = Platform.host.gameDir
 
     /** Folders scripts load from, in order; `script_roots` in `config/pxignis.json`, read once per server start. */
     val scriptRoots: List<Path> = ScriptRoots.configured(gameDir, configDir)
@@ -108,7 +107,7 @@ class IgnisRuntime(val server: MinecraftServer, private val workbench: Workbench
         val line = Component.literal("[Ignis] ").withStyle(ChatFormatting.GOLD).append(text)
         val send = {
             server.playerList.players
-                .filter { Permissions.check(it, PERM_NOTIFY, SCRIPT_PERMISSION_LEVEL) }
+                .filter { Platform.host.checkPermission(it, PERM_NOTIFY, SCRIPT_PERMISSION_LEVEL) }
                 .forEach { it.sendSystemMessage(line) }
         }
         if (server.isSameThread) send() else server.execute(send)
@@ -170,6 +169,7 @@ class IgnisRuntime(val server: MinecraftServer, private val workbench: Workbench
 
         eventManager.fire("uninit")
         plugins.closeEnvironment()
+        ru.pyxiion.ignis.api.RuntimeWorlds.retireOnReload(server)
         discovered.problems.forEach { ScriptErrors.warn("packages", it) }
         commandManager.clear()
         commandRegistrar.reset()

@@ -5,9 +5,18 @@
 ---@class World
 local World = {}
 
----World id, e.g. "minecraft:overworld", "minecraft:the_nether".
+---Dimension path, without its namespace.
 ---@type string
 World.name = nil
+
+---Fully qualified dimension identifier, suitable for player:teleport(..., world.id).
+---@type string
+World.id = nil
+
+---Accept cleanup of a temporary world. Occupied and unmanaged worlds are left untouched.
+---@return true? accepted
+---@return string? reason "occupied" or "not_managed"
+function World:close() end
 
 ---Time of day in ticks. Read/write.
 ---@type integer

@@ -174,6 +174,10 @@ final class Bridge {
         response.addProperty("status", "ok");
         response.addProperty("ready", ViewCapture.ready());
 
+        var activePacks = new JsonArray();
+        minecraft.getResourceManager().listPacks().forEach(pack -> activePacks.add(pack.packId()));
+        response.add("active_resource_packs", activePacks);
+
         String state = connectionState(minecraft);
         response.addProperty("state", state);
         boolean inWorld = "in_world".equals(state);

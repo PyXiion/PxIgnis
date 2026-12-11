@@ -81,6 +81,7 @@ local yaw, pitch, roll = math.quat.toEuler(aim)
 
 Matrices are the row-major 16-number arrays that display transforms accept
 (translation in elements 4, 8, 12).
+Matrix composition and display transforms normalize rotation quaternions. A zero quaternion gives the identity rotation.
 
 | Function | Returns |
 |---|---|
@@ -129,7 +130,8 @@ slerped, a vec is lerped. `dt` is in seconds, so one server tick is `0.05`.
 Call it once per tick with the current value kept in a variable:
 
 ```lua
-local shown = 0
+local shown = 0.0
+local targetHealth = 20
 -- each tick:
 shown = math.damp(shown, targetHealth, 8, 0.05)
 ```
@@ -152,7 +154,7 @@ short names `in`, `out` and `inOut` there.
 `math.spring(initial?, opts?)` returns a spring you push towards a `target` once per tick.
 `opts`: `stiffness` (default 120), `damping` (default critical damping, `2*sqrt(stiffness*mass)`),
 `mass` (default 1), `target` (default the initial value). Fields `value`, `velocity`, `target`,
-`stiffness`, `damping` and `mass` are read/write numbers.
+`stiffness`, `damping` and `mass` accept finite numbers. Stiffness and mass must be positive, and damping must be non-negative.
 
 ```lua
 local s = math.spring(0, {target = 1})
@@ -162,7 +164,7 @@ s:reset(0.2, 1)         -- snap to a value, stop, and retarget
 
 ### `s:update(dt)`
 
-Advances the spring by `dt` seconds (substepped internally) and returns the current value.
+Advances the spring by `dt` seconds and returns the current value. Over the same elapsed time, the result is the same for any update interval while the target and parameters stay constant.
 
 ### `s:reset(value?, target?)`
 

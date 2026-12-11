@@ -66,6 +66,7 @@ object GlobalEvents {
 
             EventDef("block.break", true),
             EventDef("block.place", true),
+            EventDef("block.use", true),
 
             EventDef("entity.spawn", false),
             EventDef("entity.despawn", false),

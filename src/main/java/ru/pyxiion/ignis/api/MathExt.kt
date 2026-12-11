@@ -12,6 +12,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.expm1
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -92,14 +93,13 @@ internal fun installMathExt(globals: LuaTable) {
         )
     })
     math.rawset("spring", luaFunction { initial, opts ->
-        val start = if (initial.isnil()) 0.0 else initial.checkdouble()
+        val start = springNumber("value", initial.optdouble(0.0))
         val o = if (opts.isnil()) null else opts.checktable()
-        val stiffness = o?.rawget("stiffness")?.let { if (it.isnil()) null else it.checkdouble() } ?: 120.0
-        val mass = o?.rawget("mass")?.let { if (it.isnil()) null else it.checkdouble() } ?: 1.0
-        if (stiffness <= 0 || mass <= 0) throw LuaError("math.spring: stiffness and mass must be positive")
-        val damping = o?.rawget("damping")?.let { if (it.isnil()) null else it.checkdouble() } ?: (2 * sqrt(stiffness * mass))
-        if (damping < 0) throw LuaError("math.spring: damping must not be negative")
-        val target = o?.rawget("target")?.let { if (it.isnil()) null else it.checkdouble() } ?: start
+        fun option(name: String, default: Double) = springNumber(name, o?.rawget(name)?.optdouble(default) ?: default)
+        val stiffness = option("stiffness", 120.0)
+        val mass = option("mass", 1.0)
+        val damping = option("damping", 2 * sqrt(stiffness) * sqrt(mass))
+        val target = option("target", start)
         Spring(start, 0.0, target, stiffness, damping, mass)
     })
 
@@ -353,6 +353,13 @@ private fun easeTable(): LuaTable {
 
 // -- Spring ----------------------------------------------------------------------------
 
+private fun springNumber(name: String, value: Double): Double {
+    if (!value.isFinite()) throw LuaError("spring: $name must be finite")
+    if ((name == "mass" || name == "stiffness") && value <= 0) throw LuaError("spring: $name must be positive")
+    if (name == "damping" && value < 0) throw LuaError("spring: damping must be non-negative")
+    return value
+}
+
 class Spring internal constructor(
     @JvmField var value: Double,
     @JvmField var velocity: Double,
@@ -374,16 +381,40 @@ class Spring internal constructor(
     override fun tojstring(): String = "spring(value=$value, velocity=$velocity, target=$target)"
 
     fun step(dt: Double): Double {
-        if (dt.isNaN() || dt == Double.POSITIVE_INFINITY || dt < 0) {
+        if (!dt.isFinite() || dt < 0) {
             throw LuaError("spring:update: dt must be a finite non-negative number")
         }
-        val steps = minOf(10000, maxOf(1, kotlin.math.ceil(dt / (1.0 / 240)).toInt()))
-        val h = dt / steps
-        repeat(steps) {
-            val force = -stiffness * (value - target) - damping * velocity
-            velocity += (force / mass) * h
-            value += velocity * h
+        if (dt == 0.0) return value
+
+        // Evolve the damped oscillator with a constant target over dt.
+        val offset = value - target
+        val omega = sqrt(stiffness) / sqrt(mass)
+        val decay = (damping / 2) / mass
+        val rate = sqrt(abs(decay - omega)) * sqrt(decay + omega)
+        val positionScale: Double
+        val velocityScale: Double
+        val response: Double
+        if (decay > omega && rate > 0) {
+            val fast = decay + rate
+            // Compute the slow mode without subtracting two nearly equal rates.
+            val slow = omega * (omega / fast)
+            val slowDecay = exp(-slow * dt)
+            response = slowDecay * (-expm1(-2 * rate * dt) / 2 / rate)
+            positionScale = slowDecay + slow * response
+            velocityScale = exp(-fast * dt) - slow * response
+        } else {
+            val envelope = exp(-decay * dt)
+            val phase = rate * dt
+            val cosine = envelope * cos(phase)
+            response = if (phase == 0.0) envelope * dt else envelope * (sin(phase) / rate)
+            positionScale = cosine + decay * response
+            velocityScale = cosine - decay * response
         }
+        val nextValue = target + offset * positionScale + velocity * response
+        val nextVelocity = velocity * velocityScale - offset * (omega * (omega * response))
+        if (!nextValue.isFinite() || !nextVelocity.isFinite()) throw LuaError("spring:update: result is outside the finite number range")
+        value = nextValue
+        velocity = nextVelocity
         return value
     }
 }
@@ -407,8 +438,9 @@ internal fun initSpringMeta(meta: LuaTable) {
         })
         set("__newindex", luaFunctionNil { self, key, value ->
             val s = self.checkuserdata(Spring::class.java) as Spring
-            val field = fields[key.tojstring()] ?: throw LuaError("spring has no field '${key.tojstring()}'")
-            field.set(s, value.checkdouble())
+            val name = key.tojstring()
+            val field = fields[name] ?: throw LuaError("spring has no field '$name'")
+            field.set(s, springNumber(name, value.checkdouble()))
         })
         set("__tostring", luaFunction { a ->
             val s = a.checkuserdata(Spring::class.java) as Spring
@@ -420,9 +452,11 @@ internal fun initSpringMeta(meta: LuaTable) {
         })
         set("reset", luaFunction { self, value, target ->
             val s = self.checkuserdata(Spring::class.java) as Spring
-            if (!value.isnil()) s.value = value.checkdouble()
+            val nextValue = springNumber("value", value.optdouble(s.value))
+            val nextTarget = springNumber("target", target.optdouble(s.target))
+            s.value = nextValue
             s.velocity = 0.0
-            if (!target.isnil()) s.target = target.checkdouble()
+            s.target = nextTarget
             LuaValue.NIL
         })
     }

@@ -103,7 +103,7 @@ below. Region events are not cancellable. Options (`priority`, `receiveCancelled
 
 The name is checked like in `mc.on`: one of the events below or a namespaced name (`prefix:name`); anything else
 raises an error (see [Unknown names](/reference/events#unknown-names)). The engine fires only the events below; a
-namespaced name is a custom event that scripts fire themselves with [`region:emit`](#regionemitevent-).
+namespaced name is a custom event that scripts fire themselves with [`region:emit`](#regionemitevent).
 
 | Event     | Fields                                  | When                                                        |
 |-----------|-----------------------------------------|-------------------------------------------------------------|

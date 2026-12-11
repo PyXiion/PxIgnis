@@ -25,7 +25,7 @@
     "main": [
       {
         "adapter": "kotlin",
-        "value": "ru.pyxiion.ignis.PxIgnis"
+        "value": "ru.pyxiion.ignis.FabricIgnis"
       }
     ]
   },
@@ -35,6 +35,7 @@
     "minecraft": "${minecraft_version}",
     "fabric-language-kotlin": ">=1.13.8+kotlin.2.3.0"
   },
+  "suggests": { "fantasy": "*" },
   "accessWidener" : "pxignis.accesswidener",
   "mixins": [
     "pxignis.mixins.json"

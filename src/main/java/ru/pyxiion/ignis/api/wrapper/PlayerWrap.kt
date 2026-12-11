@@ -24,7 +24,7 @@ import net.minecraft.world.level.portal.TeleportTransition
 import ru.pyxiion.luanova.vm2.LuaError
 import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
-import me.lucko.fabric.api.permissions.v0.Permissions
+import ru.pyxiion.ignis.Platform
 import ru.pyxiion.ignis.PxIgnis
 import ru.pyxiion.ignis.api.DialogApi
 import ru.pyxiion.ignis.api.MetaTableRegistry
@@ -120,7 +120,7 @@ object PlayerWrap {
         method("hasPermission") { args ->
             val self = args.arg(1).checktable()
             val player = self.unwrap<ServerPlayer>()
-            LuaValue.valueOf(Permissions.check(player, args.arg(2).checkjstring(), SCRIPT_PERMISSION_LEVEL))
+            LuaValue.valueOf(Platform.host.checkPermission(player, args.arg(2).checkjstring(), SCRIPT_PERMISSION_LEVEL))
         }
 
         method("sendMessage") { args ->
@@ -185,7 +185,7 @@ object PlayerWrap {
                 ?: throw IllegalStateException("Server not available")
             val targetWorld = if (worldName != null) {
                 val key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(worldName))
-                srv.getLevel(key)
+                srv.getLevel(key)?.takeIf { ru.pyxiion.ignis.api.RuntimeWorlds.canEnter(it) }
             } else null
 
             if (worldName != null && targetWorld == null) {

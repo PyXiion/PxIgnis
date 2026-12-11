@@ -1,8 +1,10 @@
 package ru.pyxiion.ignis
 
+import org.joml.Vector3f
 import ru.pyxiion.luanova.vm2.LuaState
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.luanova.vm2.lib.jse.JsePlatform
+import ru.pyxiion.ignis.api.DisplayLib
 import ru.pyxiion.ignis.api.MetaTableRegistry
 import ru.pyxiion.ignis.api.Vector
 import ru.pyxiion.ignis.api.initQuatMeta
@@ -12,6 +14,7 @@ import ru.pyxiion.ignis.api.installMathExt
 import ru.pyxiion.ignis.luaVarFunction
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /** Global `quat()`, the `math.*` extensions from `installMathExt`, easing, damp, bezier and spring. */
 class MathLuaTest {
@@ -86,6 +89,10 @@ class MathLuaTest {
         near(q.euler(math.pi / 2, 0, 0).y, r.y)
         near(q.slerp(q.identity(), r, 0.5).y, math.sin(math.pi / 8))
         near(q.nlerp(q.identity(), r, 0.5).y, math.sin(math.pi / 8))
+        local scaledA, scaledB = quat(0, 0, 0, 2), quat(0, 0, 20, 0)
+        near(scaledA:angleTo(q.slerp(scaledA, scaledB, 0.25)), math.pi / 4)
+        near(scaledA:angleTo(q.slerp(scaledA, scaledB, 0.5)), math.pi / 2)
+        near(scaledA:angleTo(q.nlerp(scaledA, scaledB, 0.5)), math.pi / 2)
         near(math.abs(q.slerp(r, quat(-r.x, -r.y, -r.z, -r.w), 0.5).y), math.abs(r.y))
         -- fromTo
         local fv = q.fromTo({1, 0, 0}, {0, 1, 0}):rotate({1, 0, 0}); near(fv.x, 0); near(fv.y, 1)
@@ -109,10 +116,11 @@ class MathLuaTest {
         near(math.abs(q.axis(ax, ang):dot(u)), 1)
         near(select(2, q.axisAngle(q.identity())), 0)
         -- toEuler round-trips (rotations compared, euler triples may differ at the gimbal poles)
-        for _, e in ipairs({{0.3, -0.4, 0.5}, {-1.2, 0.9, 2.0}, {2.8, 0.1, -2.9}, {0, math.pi / 2, 0.7}, {0.5, -math.pi / 2, 1.1}}) do
+        for _, e in ipairs({{0.3, -0.4, 0.5}, {-1.2, 0.9, 2.0}, {2.8, 0.1, -2.9}, {0.2, math.pi / 2, 0.5}, {0.5, -math.pi / 2, 1.1}}) do
             local orig = q.euler(e[1], e[2], e[3])
             local yaw, pitch, roll = q.toEuler(orig)
             near(math.abs(q.euler(yaw, pitch, roll):dot(orig)), 1, "euler round trip")
+            if math.abs(e[2]) == math.pi / 2 then eq(roll, 0) end
         end
         -- quat bezier: endpoints and the symmetric midpoint
         near(q.bezier(q.identity(), q.identity(), r, r, 0.5).y, math.sin(math.pi / 8))
@@ -228,6 +236,26 @@ class MathLuaTest {
     ).let {}
 
     @Test
+    fun `native display rotations agree with math matrices for nonunit quaternions`() {
+        val transforms = run("""
+            return {
+                {l = quat(0, 2e200, 0, 2e200), r = {3, 0, 0, 3}},
+                {l = {0, 2, 0, 2}, r = quat(3, 0, 0, 3)},
+                {l = quat(0, 0, 0, 0), r = {0, 0, 0, 0}}
+            }
+        """)
+        for (i in 1..3) {
+            val transform = transforms.get(i)
+            state.globals.set("transform", transform)
+            val expected = run("return math.mat.apply(math.mat.from(transform), {1, 2, 3})")
+            val actual = DisplayLib.parseTransform(transform).build(null).matrix.transformPosition(Vector3f(1f, 2f, 3f))
+            assertEquals(expected.get("x").todouble(), actual.x.toDouble(), 1e-6)
+            assertEquals(expected.get("y").todouble(), actual.y.toDouble(), 1e-6)
+            assertEquals(expected.get("z").todouble(), actual.z.toDouble(), 1e-6)
+        }
+    }
+
+    @Test
     fun `spring settles, overshoots when underdamped, resets`() = run(
         """
         local s = math.spring(0, {target = 10})
@@ -252,7 +280,24 @@ class MathLuaTest {
         assert(u.bogus == nil)
         assert(not pcall(function() u.bogus = 1 end))
         assert(not pcall(math.spring, 0, {stiffness = 0}))
+        assert(not pcall(math.spring, 0, {damping = math.huge}))
+        assert(not pcall(function() u.mass = 0 end))
+        assert(not pcall(function() u.stiffness = -1 end))
+        assert(not pcall(function() u.damping = 0/0 end))
+        assert(not pcall(function() u:reset(10, math.huge) end))
+        near(u.value, 2); near(u.target, 9); near(u.mass, 1)
         assert(not pcall(function() return u:update(-1) end))
+        local stiff = math.spring(0, {target = 1, stiffness = 1000000})
+        near(stiff:update(0.05), 1)
+        near(stiff.velocity, 0)
+        for _, damping in ipairs({0, 4, 8, 20}) do
+            local opts = {target = 1, stiffness = 16, damping = damping}
+            local coarse, fine = math.spring(0, opts), math.spring(0, opts)
+            coarse.velocity, fine.velocity = 0.5, 0.5
+            coarse:update(1.0)
+            for _ = 1, 20 do fine:update(0.05) end
+            near(coarse.value, fine.value); near(coarse.velocity, fine.velocity)
+        end
         """
     ).let {}
 }

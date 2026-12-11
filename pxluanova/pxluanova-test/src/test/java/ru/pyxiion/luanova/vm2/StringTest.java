@@ -14,6 +14,17 @@ public class StringTest extends TestCase {
 		JsePlatform.standardGlobals();
 	}
 
+	public void testIntegerRenderingPreservesEveryStringEntryPoint() {
+		for (int n : new int[]{Integer.MIN_VALUE, -256, -1, 0, 1, 255, Integer.MAX_VALUE}) {
+			LuaInteger v = LuaInteger.valueOf(n);
+			LuaString expected = LuaString.valueOf(Integer.toString(n));
+			assertEquals(expected, v.strvalue());
+			assertEquals(expected, v.checkstring());
+			assertEquals(expected, v.optstring(LuaString.valueOf("unused")));
+			assertEquals(expected, v.tostring());
+		}
+	}
+
 	public void testToInputStream() throws IOException {
 		LuaString str = LuaString.valueOf("Hello");
 		

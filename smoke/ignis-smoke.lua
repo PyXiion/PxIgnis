@@ -32,6 +32,21 @@ step("packages: namespaces are closed", function()
     expectError("plugin 'smoke_missing' is not installed", require, "ext:smoke_missing")
 end)
 
+step("runtime void worlds: identity, isolated blocks, and stale aliases", function()
+    local a, b = mc.worlds.create(), mc.worlds.create()
+    local alias = mc.world(a.id)
+    assert(a.id ~= b.id and alias.id == a.id)
+    local p = vec(2, 64, 2)
+    assert(b:getBlock(p) == "minecraft:air")
+    a:setBlock(p, "minecraft:gold_block")
+    assert(alias:getBlock(p) == "minecraft:gold_block" and b:getBlock(p) == "minecraft:air")
+    local ok, why = mc.world("minecraft:overworld"):close()
+    assert(ok == nil and why == "not_managed")
+    assert(a:close() and alias:close())
+    assert(not pcall(function() return alias:getBlock(p) end))
+    assert(b:close())
+end)
+
 -- команды и поведения регистрируются только при загрузке скрипта
 register { "smokecmd", anySource = true, run = function(ctx) mc.data.smoke_cmd_ran = true end }
 mc.registerBehaviour("smoke_ai", function(self, state) end)

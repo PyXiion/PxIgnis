@@ -418,10 +418,15 @@ function Rig:_frame(name)
     return mat.mul(self:_entityFrame(),localM)
 end
 
+local function applyPoint(m, point)
+    local p = mat.apply(m, point)
+    return {x = p.x, y = p.y, z = p.z}
+end
+
 --- Convert a point to world space; nil bone means the rig frame.
-function Rig:toWorld(name,localPoint) return mat.apply(self:_frame(name),finitePoint(localPoint,"local point")) end
+function Rig:toWorld(name,localPoint) return applyPoint(self:_frame(name),finitePoint(localPoint,"local point")) end
 --- Convert an absolute world point to the named bone or rig frame.
-function Rig:toLocal(name,worldPoint) return mat.apply(affineInverse(self:_frame(name)),finitePoint(worldPoint,"world point")) end
+function Rig:toLocal(name,worldPoint) return applyPoint(affineInverse(self:_frame(name)),finitePoint(worldPoint,"world point")) end
 
 local function minus(a,b) return {x=a.x-b.x,y=a.y-b.y,z=a.z-b.z} end
 local function plus(a,b) return {x=a.x+b.x,y=a.y+b.y,z=a.z+b.z} end
@@ -496,7 +501,7 @@ function Rig:twoBone(upper,lower,tip,target,opts)
         [lower]={t=l1,l=result.lower},
     }
     if opts.plan~=true then self:pose(pose,opts.interp) end
-    return {pose=pose,tip=mat.apply(frame,plus(origin,result.finish)),clamped=result.clamped}
+    return {pose=pose,tip=applyPoint(frame,plus(origin,result.finish)),clamped=result.clamped}
 end
 
 --- Rotate the bone's declared local forward axis toward a world point.

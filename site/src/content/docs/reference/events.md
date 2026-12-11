@@ -105,6 +105,7 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
 | `player.container_click` | `player`, `slot`, `clickType`, `slotItem`, `cursorItem`, `inPlayer`, `swapItem`, `playerMenu` | ✅ |
 | `player.custom_click`    | `player`, `id`, `payload`                                                                     |   |
 | `block.break`            | `player`, `pos`, `block`                                                                      | ✅ |
+| `block.use`              | `player`, `pos`, `block`, `hand`, `item`, `itemId` | ✅ |
 | `block.place`            | `player`, `pos`, `block`                                                                      | ✅ |
 | `entity.spawn`           | `entity`                                                                                      |   |
 | `entity.despawn`         | `entity`                                                                                      |   |
@@ -145,8 +146,10 @@ Unknown option names are an error, so a typo like `{ receiveCanceled = true }` d
   Cancel to disconnect, or select a [pre-join dialog](/libraries/dialog#before-joining-the-world) in the handler.
 - `player.login` runs when the play connection initializes. Cancel it to refuse the connection with a kick message.
   Use `player.join` for messages and sidebars after the player enters the world.
+- `block.use` fires on a server-side right click against a vanilla block, before the block or held item acts. Cancellation consumes neither the held item nor block state. It does not cover synthetic virtual-display interactions.
 - `block.place` fires once per placement and only when the held item is a block item: `pos` is where the block goes
-  (not the block that was clicked) and `block` is the block that is placed. Cancelling prevents the placement.
+  (not the block that was clicked) and `block` is the block that is placed. The event runs before placement.
+  Cancelling prevents the placement.
 - `player.pickup` fires once per pickup attempt, after the pickup delay has passed.
 - `player.consume` is for players only. Cancelling stops the use and resends the player's inventory.
 - `player.swap_hands` fires when the swap-offhand key (F by default) is pressed in the world. Spectators never fire it.
@@ -201,7 +204,7 @@ end
 
 All handlers run before `emit` returns. Priorities, `receiveCancelled` and `throttle` work as for built-in events.
 `mc.emit` reaches `mc.on` handlers only. To scope a custom event to one region, use
-[`region:emit`](/reference/region-api#regionemitevent-) and `region:on` on that region.
+[`region:emit`](/reference/region-api#regionemitevent) and `region:on` on that region.
 
 ## Async handlers
 

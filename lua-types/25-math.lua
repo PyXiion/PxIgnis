@@ -6,18 +6,17 @@
 
 ---@alias QuatLike {x:number,y:number,z:number,w:number} | {[1]:number,[2]:number,[3]:number,[4]:number}
 
+---@alias MathVecLike Vec|Vec3Like|{[1]:number,[2]:number,[3]:number}
+
 ---@class Quat
 ---@field x number
 ---@field y number
 ---@field z number
 ---@field w number
-local Quat = {}
-
----Hamilton product: `a * b` applies `b` first, then `a`.
----@operator mul(Quat): Quat
----Rotates a vector: `q * v` is `q:rotate(v)`.
----@operator mul(Vec|Vec3Like): Vec
+---@operator mul(Quat|QuatLike): Quat # Applies b first, then a.
+---@operator mul(MathVecLike): Vec # Rotates the vector.
 ---@operator unm: Quat
+local Quat = {}
 -- `==` compares components; `tostring(q)` renders as `"(x,y,z,w)"`.
 
 ---Returns sqrt(x² + y² + z² + w²).
@@ -51,7 +50,7 @@ function Quat:dot(other) end
 function Quat:angleTo(other) end
 
 ---Rotates a vector by this quaternion (normalized first; the zero quaternion rotates nothing).
----@param v Vec|Vec3Like
+---@param v MathVecLike
 ---@return Vec
 function Quat:rotate(v) end
 
@@ -90,37 +89,37 @@ function Spring:reset(value, target) end
 
 ---@class QuatLib
 ---@field identity fun(): Quat
----@field axis fun(axis: Vec|Vec3Like, rad: number): Quat
+---@field axis fun(axis: MathVecLike, rad: number): Quat
 ---@field euler fun(yaw?: number, pitch?: number, roll?: number): Quat
 ---@field mul fun(a: Quat|QuatLike, b: Quat|QuatLike): Quat -- applies b first, then a
 ---@field slerp fun(a: Quat|QuatLike, b: Quat|QuatLike, t: number): Quat
 ---@field nlerp fun(a: Quat|QuatLike, b: Quat|QuatLike, t: number): Quat
----@field fromTo fun(a: Vec|Vec3Like, b: Vec|Vec3Like): Quat
----@field lookAt fun(dir: Vec|Vec3Like, up?: Vec|Vec3Like): Quat
+---@field fromTo fun(a: MathVecLike, b: MathVecLike): Quat
+---@field lookAt fun(dir: MathVecLike, up?: MathVecLike): Quat
 ---@field axisAngle fun(q: Quat|QuatLike): (Vec, number)
 ---@field toEuler fun(q: Quat|QuatLike): (number, number, number)
 ---@field bezier fun(a: Quat|QuatLike, b: Quat|QuatLike, c: Quat|QuatLike, d: Quat|QuatLike, t: number): Quat
 
 ---@class MatLib
 ---@field identity fun(): number[]
----@field compose fun(t?: Vec|Vec3Like|number, l?: Quat|QuatLike, s?: number|Vec|Vec3Like, r?: Quat|QuatLike): number[]
+---@field compose fun(t?: MathVecLike|number, l?: Quat|QuatLike, s?: number|MathVecLike, r?: Quat|QuatLike): number[]
 ---@field mul fun(a: number[], b: number[]): number[]
----@field apply fun(m: number[], v: Vec|Vec3Like): Vec
+---@field apply fun(m: number[], v: MathVecLike): Vec
 ---@field from fun(tr?: DisplayTransform|number[]): number[]
 
 ---@class VecMathLib
----@field lerp fun(a: Vec|Vec3Like, b: Vec|Vec3Like, t: number): Vec
----@field add fun(a: Vec|Vec3Like, b: Vec|Vec3Like): Vec
----@field sub fun(a: Vec|Vec3Like, b: Vec|Vec3Like): Vec
----@field scale fun(a: Vec|Vec3Like, s: number): Vec
----@field dot fun(a: Vec|Vec3Like, b: Vec|Vec3Like): number
----@field cross fun(a: Vec|Vec3Like, b: Vec|Vec3Like): Vec
----@field length fun(a: Vec|Vec3Like): number
----@field lengthSq fun(a: Vec|Vec3Like): number
----@field normalized fun(a: Vec|Vec3Like): Vec
----@field distance fun(a: Vec|Vec3Like, b: Vec|Vec3Like): number
----@field distanceSq fun(a: Vec|Vec3Like, b: Vec|Vec3Like): number
----@field angleBetween fun(a: Vec|Vec3Like, b: Vec|Vec3Like): number
+---@field lerp fun(a: MathVecLike, b: MathVecLike, t: number): Vec
+---@field add fun(a: MathVecLike, b: MathVecLike): Vec
+---@field sub fun(a: MathVecLike, b: MathVecLike): Vec
+---@field scale fun(a: MathVecLike, s: number): Vec
+---@field dot fun(a: MathVecLike, b: MathVecLike): number
+---@field cross fun(a: MathVecLike, b: MathVecLike): Vec
+---@field length fun(a: MathVecLike): number
+---@field lengthSq fun(a: MathVecLike): number
+---@field normalized fun(a: MathVecLike): Vec
+---@field distance fun(a: MathVecLike, b: MathVecLike): number
+---@field distanceSq fun(a: MathVecLike, b: MathVecLike): number
+---@field angleBetween fun(a: MathVecLike, b: MathVecLike): number
 
 ---@class EaseLib
 ---@field linear fun(t: number): number
@@ -151,7 +150,7 @@ function Spring:reset(value, target) end
 
 -- PxIgnis additions to the stdlib `math` table. `damp` keeps the input kind: number in, number out;
 -- vec in, vec out; quat in, quat out.
----@class math
+---@class mathlib
 ---@field lerp fun(a: number, b: number, t: number): number
 ---@field clamp fun(x: number, lo: number, hi: number): number
 ---@field remap fun(x: number, fromLo: number, fromHi: number, toLo: number, toHi: number): number
@@ -159,10 +158,19 @@ function Spring:reset(value, target) end
 ---@field smoothstep fun(lo: number, hi: number, x: number): number
 ---@field wrapAngle fun(rad: number): number
 ---@field lerpAngle fun(a: number, b: number, t: number): number
----@field damp fun(cur: number|Vec|Vec3Like|Quat|QuatLike, target: number|Vec|Vec3Like|Quat|QuatLike, rate: number, dt: number): number|Vec|Quat
----@field bezier3 fun(p0: Vec|Vec3Like, p1: Vec|Vec3Like, p2: Vec|Vec3Like, p3: Vec|Vec3Like, t: number): Vec
+---@field bezier3 fun(p0: MathVecLike, p1: MathVecLike, p2: MathVecLike, p3: MathVecLike, t: number): Vec
 ---@field spring fun(initial?: number, opts?: SpringOpts): Spring
 ---@field quat QuatLib
 ---@field mat MatLib
 ---@field vec VecMathLib
 ---@field ease EaseLib
+
+---Moves the current value toward the target by the same fraction over equal elapsed time.
+---@overload fun(cur: MathVecLike, target: MathVecLike, rate: number, dt: number): Vec
+---@overload fun(cur: Quat|QuatLike, target: Quat|QuatLike, rate: number, dt: number): Quat
+---@param cur number
+---@param target number
+---@param rate number
+---@param dt number
+---@return number
+function math.damp(cur, target, rate, dt) end

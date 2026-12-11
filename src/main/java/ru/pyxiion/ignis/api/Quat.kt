@@ -5,10 +5,11 @@ import ru.pyxiion.luanova.vm2.LuaTable
 import ru.pyxiion.luanova.vm2.LuaValue
 import ru.pyxiion.ignis.toLua
 import ru.pyxiion.ignis.api.Vector.Companion.toVec3d
+import kotlin.math.abs
 import kotlin.math.acos
-import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -43,9 +44,13 @@ class Quat private constructor(
     fun lengthSq(): Double = x * x + y * y + z * z + w * w
 
     fun normalizedQuat(): Quat {
-        val lenSq = lengthSq()
-        if (lenSq == 0.0) return of(0.0, 0.0, 0.0, 1.0)
-        val len = sqrt(lenSq)
+        val scale = maxOf(abs(x), abs(y), abs(z), abs(w))
+        if (scale == 0.0) return of(0.0, 0.0, 0.0, 1.0)
+        val x = x / scale
+        val y = y / scale
+        val z = z / scale
+        val w = w / scale
+        val len = sqrt(x * x + y * y + z * z + w * w)
         return of(x / len, y / len, z / len, w / len)
     }
 
@@ -110,46 +115,29 @@ internal fun quatEuler(yaw: Double, pitch: Double, roll: Double): Quat {
     return quatMul(qy, quatMul(qx, qz))
 }
 
-internal fun quatSlerp(a: Quat, b: Quat, t: Double): Quat {
-    var bx = b.x; var by = b.y; var bz = b.z; var bw = b.w
-    var dot = a.x * bx + a.y * by + a.z * bz + a.w * bw
-    if (dot < 0) {
-        bx = -bx; by = -by; bz = -bz; bw = -bw; dot = -dot
-    }
-    val k0: Double
-    val k1: Double
-    if (dot > 0.9995) {
-        k0 = 1 - t; k1 = t
-    } else {
-        val theta = acos(dot.coerceIn(-1.0, 1.0))
-        val s = sin(theta)
-        k0 = sin((1 - t) * theta) / s
-        k1 = sin(t * theta) / s
-    }
-    val x = a.x * k0 + bx * k1
-    val y = a.y * k0 + by * k1
-    val z = a.z * k0 + bz * k1
-    val w = a.w * k0 + bw * k1
-    val lenSq = x * x + y * y + z * z + w * w
-    if (lenSq == 0.0) return a.normalizedQuat()
-    val len = sqrt(lenSq)
-    return Quat.of(x / len, y / len, z / len, w / len)
-}
+internal fun quatSlerp(a: Quat, b: Quat, t: Double): Quat = interpolateQuat(a, b, t, spherical = true)
 
-internal fun quatNlerp(a: Quat, b: Quat, t: Double): Quat {
-    var bx = b.x; var by = b.y; var bz = b.z; var bw = b.w
-    val dot = a.x * bx + a.y * by + a.z * bz + a.w * bw
-    if (dot < 0) {
-        bx = -bx; by = -by; bz = -bz; bw = -bw
+internal fun quatNlerp(a: Quat, b: Quat, t: Double): Quat = interpolateQuat(a, b, t, spherical = false)
+
+private fun interpolateQuat(from: Quat, to: Quat, t: Double, spherical: Boolean): Quat {
+    val a = from.normalizedQuat()
+    val b = to.normalizedQuat()
+    val dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    var first = 1 - t
+    var second = t
+    if (spherical && abs(dot) < 0.9995) {
+        val theta = acos(abs(dot))
+        val s = sin(theta)
+        first = sin(first * theta) / s
+        second = sin(second * theta) / s
     }
-    val x = a.x + (bx - a.x) * t
-    val y = a.y + (by - a.y) * t
-    val z = a.z + (bz - a.z) * t
-    val w = a.w + (bw - a.w) * t
-    val lenSq = x * x + y * y + z * z + w * w
-    if (lenSq == 0.0) return a.normalizedQuat()
-    val len = sqrt(lenSq)
-    return Quat.of(x / len, y / len, z / len, w / len)
+    if (dot < 0) second = -second
+    return Quat.of(
+        a.x * first + b.x * second,
+        a.y * first + b.y * second,
+        a.z * first + b.z * second,
+        a.w * first + b.w * second,
+    ).normalizedQuat()
 }
 
 private fun cross3(ax: Double, ay: Double, az: Double, bx: Double, by: Double, bz: Double): DoubleArray =
@@ -190,12 +178,11 @@ internal fun quatFromTo(ax: Double, ay: Double, az: Double, bx: Double, by: Doub
 }
 
 /** Rotation matrix (row-major 3x3) of `q`; works for non-unit `q` (scaled out). */
-internal fun quatMatrix9(q: Quat): DoubleArray {
-    val n = q.lengthSq()
-    val s = if (n > 0) 2.0 / n else 0.0
-    val xx = q.x * q.x * s; val yy = q.y * q.y * s; val zz = q.z * q.z * s
-    val xy = q.x * q.y * s; val xz = q.x * q.z * s; val yz = q.y * q.z * s
-    val wx = q.w * q.x * s; val wy = q.w * q.y * s; val wz = q.w * q.z * s
+internal fun quatMatrix9(rotation: Quat): DoubleArray {
+    val (x, y, z, w) = rotation.normalizedQuat()
+    val xx = 2 * x * x; val yy = 2 * y * y; val zz = 2 * z * z
+    val xy = 2 * x * y; val xz = 2 * x * z; val yz = 2 * y * z
+    val wx = 2 * w * x; val wy = 2 * w * y; val wz = 2 * w * z
     return doubleArrayOf(
         1 - yy - zz, xy - wz, xz + wy,
         xy + wz, 1 - xx - zz, yz - wx,
@@ -254,9 +241,10 @@ internal fun quatAxisAngle(q: Quat): Pair<Vector, Double> {
 /** Inverse of [quatEuler]: yaw, pitch, roll. At pitch +-90 degrees roll is 0 and yaw absorbs it. */
 internal fun quatToEuler(q: Quat): Triple<Double, Double, Double> {
     if (q.lengthSq() == 0.0) throw LuaError("math.quat.toEuler: zero quaternion has no euler angles")
-    val m = quatMatrix9(q.normalizedQuat())
-    val pitch = asin((-m[5]).coerceIn(-1.0, 1.0))
-    if (kotlin.math.abs(kotlin.math.cos(pitch)) > 1e-8) {
+    val m = quatMatrix9(q)
+    val cosPitch = hypot(m[2], m[8])
+    val pitch = atan2(-m[5], cosPitch)
+    if (cosPitch > 1e-8) {
         return Triple(atan2(m[2], m[8]), pitch, atan2(m[3], m[4]))
     }
     val yaw = if (pitch > 0) atan2(m[1], m[0]) else atan2(-m[1], m[0])
@@ -274,7 +262,6 @@ internal fun quatAngleBetween(a: Quat, b: Quat): Double {
 
 /** Rotates `v` by `q`; `q` is normalized first (a zero quaternion rotates nothing). */
 internal fun quatRotate(q: Quat, v: Vector): Vector {
-    if (q.lengthSq() == 0.0) return Vector.of(v.x, v.y, v.z)
     val n = q.normalizedQuat()
     val t = cross3(n.x, n.y, n.z, v.x, v.y, v.z)
     val c = cross3(n.x, n.y, n.z, t[0], t[1], t[2])

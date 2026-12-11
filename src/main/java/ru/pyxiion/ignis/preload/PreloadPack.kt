@@ -3,7 +3,7 @@ package ru.pyxiion.ignis.preload
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import net.fabricmc.loader.api.FabricLoader
+import ru.pyxiion.ignis.Platform
 import net.minecraft.SharedConstants
 import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.repository.FolderRepositorySource
@@ -24,7 +24,7 @@ import java.util.function.Consumer
  * enabled list at its next start.
  */
 object PreloadPack {
-    private val packsDir: Path get() = FabricLoader.getInstance().configDir.resolve("pxignis/preload-packs")
+    private val packsDir: Path get() = Platform.host.configDir.resolve("pxignis/preload-packs")
 
     fun newSource(): RepositorySource = RepositorySource { consumer -> offer(consumer) }
 

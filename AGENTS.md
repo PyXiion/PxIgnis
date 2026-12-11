@@ -1,8 +1,11 @@
 # PxIgnis — Agent instructions
 
 Fabric server mod: Lua scripting API for Minecraft. Kotlin, two MC targets (1.21.11 and 26.3).
-Entry points: `PxIgnis.kt` (ModInitializer) → `IgnisRuntime.kt`.
-`pxluanova/` is a luaj fork built as an included build; it has its own `AGENTS.md`. Read its diffs, not the whole VM.
+Entry points: [FabricIgnis.kt](src/fabric/kotlin/ru/pyxiion/ignis/FabricIgnis.kt) or [PaperIgnis.kt](src/paper/kotlin/ru/pyxiion/ignis/PaperIgnis.kt) →
+[PxIgnis.kt](src/main/java/ru/pyxiion/ignis/PxIgnis.kt) → [IgnisRuntime.kt](src/main/java/ru/pyxiion/ignis/IgnisRuntime.kt).
+[PxLuaNova](pxluanova/AGENTS.md) is a luaj fork built as an included build. Read its diffs first.
+
+For Lua gameplay, resource-pack models, rigs, animation and UI, use the [PxIgnis recipes](.agents/skills/pxignis-lua/SKILL.md).
 
 ## Project status: unstable
 
@@ -16,28 +19,15 @@ config and internals are allowed and expected whenever they make the design simp
 
 ## Build & test
 
-```
-./gradlew build                           # 1.21.11 (default)
-./gradlew build -PtargetVersion=26.3      # 26.3
-./gradlew test                            # unit tests, no MC runtime
-```
-
-- `./gradlew runServer -PtargetVersion=<v>` is the dev server (run dir `run/`). It also loads `plugins/voice` and
-  `plugins/mapcanvas` (the `devPlugins` configuration in `build.gradle`; Simple Voice Chat stays optional). Rebuild
-  and restart it to pick plugin changes up. `-PdevRunDir=<dir>` uses another run directory (needs `eula.txt` there).
-  The plugins' own `runServer` tasks are disabled: they would start without the core.
-- Run Gradle on JDK 25. Targets are defined by `gradle/versions/<v>.properties`.
-- Artifact: `build/libs/PxIgnis-<mod_version>-fabric-<v>.jar`.
-- Every change must build for both targets.
-- Unit tests cover pure logic only. Anything touching Minecraft classes is verified by `smoke/run.sh` (boots a real
-  Fabric server per target with the production jar). A green build does not show that mixins apply or that the mod
-  starts.
-- Test quirks: `agent_docs/testing.md`.
+- Run Gradle on JDK 25 and build both targets.
+- Verify changes touching Minecraft classes with `smoke/run.sh`. Use PxDev for results that depend on a client.
+- See [testing](agent_docs/testing.md) for build commands, artifact paths, and test setup.
 
 ## Source layout
 
 - Source uses Mojang mappings on both targets (Loom remaps 1.21.11; 26.x is unobfuscated).
 - Shared: `src/main/java` (Kotlin and Java). There is no client source set: the mod is common/server code only.
+- Fabric entry points and mixins live in `src/fabric/`; Paper uses a separate Gradle root in `paper/`.
 - Per version: `src/version-<v>/{kotlin,java,resources}` — a `Compat` object with the same API on each target,
   mixins whose target signatures differ, and `pxignis.accesswidener`.
 - Anything that differs between MC versions goes behind `Compat`. No version checks in shared code.
@@ -87,8 +77,9 @@ CI (`.github/workflows/build.yml`) builds both targets and publishes to Modrinth
 Check Lua examples against `lua-types/` with the Lua 5.2 parser and LuaLS. See
 [`agent_docs/writing-docs.md`](agent_docs/writing-docs.md#examples).
 
-## More
+## Navigation
 
-- Lua environment, globals, built-in modules: `agent_docs/lua.md`
-- Events, commands, dialogs and API entry points: `agent_docs/api.md`
-- Design rationale (why, not what): `docs/`
+- Follow [Lua runtime](agent_docs/lua.md) for loading, built-ins, and storage.
+- Find implementations through the [API index](agent_docs/api.md).
+- Check the Lua contract in [types](lua-types/) and the [site reference](site/src/content/docs/reference/).
+- Find design decisions and PxDev in the [project docs](docs/index.md).

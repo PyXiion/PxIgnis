@@ -27,6 +27,8 @@ object EditorSupport {
           "runtime.version": "Lua 5.2",
           "runtime.builtin": { "io": "disable", "os": "disable", "debug": "disable" },
           "workspace.library": ["$TYPES_DIR"],
+          "runtime.plugin": "$TYPES_DIR/pxignis-luals.lua",
+          "runtime.pluginArgs": ["$TYPES_DIR"],
           "workspace.ignoreDir": ["storage"]
         }
     """.trimIndent() + "\n"

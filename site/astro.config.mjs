@@ -116,7 +116,7 @@ export default defineConfig({
       ],
       customCss: ["./src/styles/custom.css"],
       editLink: {
-        baseUrl: "https://github.com/pyxiion/PxIgnis/edit/main/site/",
+        baseUrl: "https://github.com/pyxiion/PxIgnis/edit/master/site/",
       },
       head: [
         {

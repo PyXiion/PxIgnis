@@ -81,6 +81,8 @@ run_target() { # run_target <target>: 0 = all green
     fetch "https://meta.fabricmc.net/v2/versions/loader/$mc/$loader/$installer/server/jar" "$c/fabric-server-launch.jar"
     fetch "$maven/net/fabricmc/fabric-api/fabric-api/$fabric/fabric-api-$fabric.jar" "$c/mods/fabric-api-$fabric.jar"
     fetch "$maven/net/fabricmc/fabric-language-kotlin/$flk/fabric-language-kotlin-$flk.jar" "$c/mods/fabric-language-kotlin-$flk.jar"
+    local fantasy=$(prop "$props" fantasy_version)
+    fetch "https://maven.nucleoid.xyz/xyz/nucleoid/fantasy/$fantasy/fantasy-$fantasy.jar" "$c/mods/fantasy-$fantasy.jar"
     mkdir -p "$c/libraries" "$c/.fabric" "$c/versions"
 
     local run log="$root/build/smoke/$t.log"

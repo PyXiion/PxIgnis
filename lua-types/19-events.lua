@@ -98,6 +98,11 @@ function Connection:kick(reason) end
 ---@field from integer  -- the hotbar slot before the change, 0-8
 ---@field to integer    -- the hotbar slot after the change, 0-8; a step of 1 is a wheel step
 
+---@class BlockUseEvent : BlockEvent
+---@field hand '"main"'|'"off"'
+---@field item Item?
+---@field itemId string
+
 ---@class BlockEvent : PlayerEvent
 ---@field pos Vec
 ---@field block string  -- block id, e.g. "minecraft:stone"
@@ -166,6 +171,7 @@ function Connection:kick(reason) end
 ---@overload fun(event: '"player.container_click"', handler: fun(e: PlayerContainerClickEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"player.custom_click"', handler: fun(e: PlayerCustomClickEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"block.break"', handler: fun(e: BlockEvent), opts?: EventOptions): integer
+---@overload fun(event: '"block.use"', handler: fun(e: BlockUseEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"block.place"', handler: fun(e: BlockEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"entity.spawn"', handler: fun(e: EntityEvent), opts?: EventOptions): integer
 ---@overload fun(event: '"entity.despawn"', handler: fun(e: EntityEvent), opts?: EventOptions): integer

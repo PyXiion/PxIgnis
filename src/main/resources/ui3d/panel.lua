@@ -49,7 +49,7 @@ function Instance:relayout()
 end
 
 
-function Instance:activate(node, player)
+function Instance:activate(node, player, event)
     local p = node.p
     if p.disabled then
         self:sound(node, "disabled", player)
@@ -64,7 +64,7 @@ function Instance:activate(node, player)
             p.value = new
             node:render(HOVER_INTERP)
         end
-        if node.handlers.change then node.handlers.change(new, player) end
+        if node.handlers.change then node.handlers.change(new, player, event) end
         return
     end
     if self.viewers then
@@ -78,7 +78,7 @@ function Instance:activate(node, player)
     else
         self:pressFor(node, player)
     end
-    if node.handlers.click then node.handlers.click(player) end
+    if node.handlers.click then node.handlers.click(player, event) end
 end
 
 -- Plays the style's `sound[which]` ("hover", "press", "disabled") for a widget, to the player concerned.
@@ -108,17 +108,18 @@ function Instance:pressFor(node, player)
     end)
 end
 
---- The interactive node a player's view ray points at (no occlusion check).
-function Instance:pick(player, reach)
-    local x, y = geometry.project(self.frame, player.eyePos, player.dir, reach)
-    if not x then return nil end
-    return geometry.hit(self.root, x, y)
-end
-
-function Instance:click(player, hand)
-    if hand == "off" or self.removed then return end
-    local node = self:pick(player, self.panel.reach)
-    if node then self:activate(node, player) end
+--- Click and attack use the same target resolver as hover and the wheel.
+function Instance:click(player, action, hand)
+    if self.removed or (action == "use" and hand == "off") then return end
+    local accepts = self.panel.input
+    if accepts ~= "both" and accepts ~= action then return end
+    local node, x, y, distance, eye, dir = self:aimed(player, geometry.hit)
+    if not node then return end
+    self:activate(node, player, {
+        action = action, hand = hand,
+        x = x, y = y, distance = distance,
+        hit = { x = eye.x + dir.x * distance, y = eye.y + dir.y * distance, z = eye.z + dir.z * distance },
+    })
 end
 
 local function dist(a, b)
@@ -128,32 +129,41 @@ end
 
 --- The node of this panel that `player`'s view ray points at, found by `find(root, x, y)`: nil off the panel, out of
 --- reach, or with a block in between.
-function Instance:aimed(player, find)
+function Instance:aimed(player, find, worldMembers)
     local panel = self.panel
-    if not panel:inWorld(player) then return nil end
+    if not player or (self.player and player.uuid ~= self.player.uuid) then return nil end
     local eye, dir = player.eyePos, player.dir
+    if not eye or not dir then return nil end
+    local norm = math.sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z)
+    if norm == 0 then return nil end
+    if math.abs(norm - 1) > 1e-8 then
+        dir = { x = dir.x / norm, y = dir.y / norm, z = dir.z / norm }
+    end
     local x, y, t = geometry.project(self.frame, eye, dir, panel.reach)
     if not x then return nil end
     local node = find(self.root, x, y)
     if not node then return nil end
+    if worldMembers then
+        if not worldMembers[player.uuid] then return nil end
+    elseif not panel:inWorld(player) then return nil end
     local block = panel.world:raycast(eye, dir, t, false, false)
     if block and block.hit and dist(block.hit, eye) < t - 0.05 then return nil end
-    return node
+    return node, x, y, t, eye, dir
 end
 
 --- The node `player` hovers: on the panel, under the ray, with no block in between.
-function Instance:hovered(player) return self:aimed(player, geometry.hit) end
+function Instance:hovered(player, worldMembers) return self:aimed(player, geometry.hit, worldMembers) end
 
 --- The list `player` points at.
 function Instance:scrollableAt(player) return self:aimed(player, geometry.scrollable) end
 
 -- Shared panel: each player sees the hover overlay of the widget they point at and hears its hover sound.
-function Instance:tickShared()
+function Instance:tickShared(worldMembers)
     local shown, pressing, seen = self.shown, self.pressing, {}
     for _, player in ipairs(mc.players) do
         local key = player.uuid
         seen[key] = true
-        local want = self:hovered(player)
+        local want = self:hovered(player, worldMembers)
         if want and want.p.disabled then want = nil end
         if want and pressing[key] and pressing[key].node == want then want = nil end
         local cur = shown[key]
@@ -176,11 +186,11 @@ function Instance:tickShared()
     end
 end
 
-function Instance:tick()
-    if not self.viewers then return self:tickShared() end
+function Instance:tick(worldMembers)
+    if not self.viewers then return self:tickShared(worldMembers) end
     local hovered = {}
     for _, player in ipairs(self.viewers or mc.players) do
-        local node = self:hovered(player)
+        local node = self:hovered(player, worldMembers)
         if node then hovered[node] = true end
     end
     walk(self.root, function(node)
@@ -218,8 +228,8 @@ local function newInstance(panel, tree, player)
     inst.shield = display.wrap(panel.world:display("interaction", panel.at, {
         hitbox = { w = 0.1, h = 0.1, responsive = true }, viewers = ctx.viewers,
     }))
-    inst.shield:onClick(function(p, hand) inst:click(p, hand) end)
-    inst.shield:onAttack(function(p) inst:click(p) end)
+    inst.shield:onClick(function(p, hand) inst:click(p, "use", hand) end)
+    inst.shield:onAttack(function(p) inst:click(p, "attack") end)
     local ok, err = pcall(function()
         inst.root = instantiate({ kind = "stack", children = { desc } }, ctx, nil)
         ctx.made = nil
@@ -236,11 +246,20 @@ end
 
 local function sameWorld(panel, player)
     local w = player.world
-    return w == nil or w.name == panel.world.name
+    if w == nil or w == panel.world then return true end
+    if w.name ~= panel.world.name then return false end
+    -- The live wrapper's name is the dimension path, not the namespace.
+    -- Equal paths in two dimensions do not establish world identity.
+    local players = panel.world.players
+    if players == nil then return true end
+    for _, other in ipairs(players) do
+        if other.uuid == player.uuid then return true end
+    end
+    return false
 end
 
 local function near(panel, player)
-    return sameWorld(panel, player) and dist(player.pos, panel.at) <= panel.range
+    return dist(player.pos, panel.at) <= panel.range and sameWorld(panel, player)
 end
 
 function Panel:inWorld(player)
@@ -248,11 +267,14 @@ function Panel:inWorld(player)
 end
 
 -- Per-player panels: one instance per player within range; a player who left, moved away or changed world loses it.
-function Panel:sync()
+function Panel:sync(roster)
     local seen = {}
-    for _, player in ipairs(mc.players) do
+    -- With an authoritative world roster, membership is already known. Older
+    -- hosts/test doubles without it fall back to the ordinary identity check.
+    for _, player in ipairs(roster or mc.players) do
         local key = player.uuid
-        if near(self, player) then
+        local inRange = roster and dist(player.pos, self.at) <= self.range or (not roster and near(self, player))
+        if inRange then
             seen[key] = true
             if not self.instances[key] then self.instances[key] = newInstance(self, self.tree, player) end
         end
@@ -266,17 +288,33 @@ function Panel:sync()
 end
 
 function Panel:update()
-    if self.perPlayer then self:sync() end
-    for _, inst in pairs(self.instances) do inst:tick() end
+    local roster = self.world.players
+    local worldMembers
+    if roster then
+        worldMembers = {}
+        for _, player in ipairs(roster) do worldMembers[player.uuid] = true end
+    end
+    if self.perPlayer then self:sync(roster) end
+    for _, inst in pairs(self.instances) do inst:tick(worldMembers) end
 end
 
 --- The widget with `id`. Per-player panels need the `player` whose tree to search.
+local function resolvedInstance(panel, player)
+    if panel.perPlayer then return player and panel.instances[player.uuid] end
+    return panel.instances.shared
+end
+
 function Panel:get(id, player)
-    if self.perPlayer then
-        local inst = player and self.instances[player.uuid]
-        return inst and find(inst.root, id)
-    end
-    return find(self.instances.shared.root, id)
+    local inst = resolvedInstance(self, player)
+    return inst and find(inst.root, id)
+end
+
+--- Snapshot of the resolved panel frame (including natural width and height).
+function Panel:frame(player)
+    local inst = resolvedInstance(self, player)
+    if not inst then return nil end
+    local f = inst.frame
+    return geometry.frame(f.o, self.facing, f.w, f.h)
 end
 
 function Panel:remove()
@@ -326,12 +364,16 @@ function Instance:listBuilt()
     mc.on("player.held_slot", onHeldSlot)
 end
 
---- `ui.panel { at =, facing =, width =, height =, world =, theme =, reach =, range = } (tree)`.
+--- `ui.panel { at =, facing =, width =, height =, world =, theme =, reach =, range =, input = } (tree)`.
 --- `tree` is a descriptor, or `function(player)` returning one (a separate tree per player within `range`).
 function ui.panel(opts)
     if type(opts) ~= "table" or opts.at == nil then error("ui3d.panel: `at` is required", 2) end
     if not FACING[opts.facing or "south"] then
         error("ui3d.panel: unknown facing '" .. tostring(opts.facing) .. "' (north, south, east, west)", 2)
+    end
+    local input = opts.input == nil and "both" or opts.input
+    if input ~= "both" and input ~= "use" and input ~= "attack" then
+        error("ui3d.panel: `input` must be 'both', 'use', or 'attack'", 2)
     end
     return function(tree)
         local panel = setmetatable({
@@ -339,10 +381,10 @@ function ui.panel(opts)
             facing = opts.facing or "south", width = opts.width, height = opts.height,
             world = opts.world or mc.world("minecraft.overworld"),
             theme = styles.theme(opts.theme), reach = opts.reach or DEFAULT_REACH, range = opts.range or DEFAULT_RANGE,
-            tree = tree, perPlayer = type(tree) == "function", instances = {},
+            input = input, tree = tree, perPlayer = type(tree) == "function", instances = {},
         }, Panel)
         local ok, err = pcall(function()
-            if panel.perPlayer then panel:sync() else panel.instances.shared = newInstance(panel, tree, nil) end
+            if panel.perPlayer then panel:sync(panel.world.players) else panel.instances.shared = newInstance(panel, tree, nil) end
         end)
         if not ok then
             for _, inst in pairs(panel.instances) do inst:dispose() end

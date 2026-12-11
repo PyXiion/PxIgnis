@@ -1,4 +1,4 @@
----@meta ext:mapcanvas
+---@meta _
 
 -- ignis-mapcanvas: virtual 128x128 map canvases sent to players with map_item_data packets, and packet-only
 -- invisible item-frame walls. Canvas ids start at 1000000000 and are never saved into the world.

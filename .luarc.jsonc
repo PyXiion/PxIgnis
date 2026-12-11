@@ -1,0 +1,30 @@
+{
+  "runtime.version": "Lua 5.2",
+  "runtime.builtin": {
+    "io": "disable",
+    "os": "disable",
+    "debug": "disable"
+  },
+  "workspace.library": [
+    "lua-types",
+    "plugins/mapcanvas/src/main/resources/lua-types",
+    "plugins/voice/src/main/resources/lua-types"
+  ],
+  "workspace.ignoreDir": [
+    ".gradle",
+    ".gradle-local",
+    "build",
+    "run",
+    "pxluanova",
+    "site/node_modules",
+    "paper/build",
+    "paper/hook/build"
+  ],
+  "runtime.plugin": "lua-types/pxignis-luals.lua",
+  "runtime.pluginArgs": [
+    "lua-types",
+    "mapcanvas=plugins/mapcanvas/src/main/resources/lua-types/mapcanvas.lua",
+    "voice=plugins/voice/src/main/resources/lua-types/voice.lua"
+  ],
+  "completion.showWord": "Disable"
+}

@@ -1,7 +1,7 @@
 package ru.pyxiion.ignis.api.manager
 
 import com.mojang.math.Transformation
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup
+import ru.pyxiion.ignis.Platform
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientGamePacketListener
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
@@ -258,7 +258,7 @@ class DisplayHandle internal constructor(
         if (!values.isNullOrEmpty()) out.add(ClientboundSetEntityDataPacket(id, values))
         val h = host ?: return
         if (h.isRemoved || h.level() !== world) return
-        if (h === viewer || PlayerLookup.tracking(h).contains(viewer)) {
+        if (h === viewer || Platform.host.tracking(h).contains(viewer)) {
             out.add(ClientboundSetPassengersPacket(h))
             attachSeen.add(viewer.uuid)
         }
@@ -319,7 +319,7 @@ class DisplayHandle internal constructor(
         if (viewers.isEmpty()) return
         val tracking = HashSet<UUID>()
         if (h is ServerPlayer) tracking.add(h.uuid)
-        for (t in PlayerLookup.tracking(h)) tracking.add(t.uuid)
+        for (t in Platform.host.tracking(h)) tracking.add(t.uuid)
         attachSeen.retainAll(tracking)
         var packet: ClientboundSetPassengersPacket? = null
         for (p in viewers.live(::resolveLive)) {
@@ -338,7 +338,7 @@ class DisplayHandle internal constructor(
         if (viewers.isEmpty()) return
         var values: MutableList<SynchedEntityData.DataValue<*>>? = dirty?.toMutableList()
         if (start && entity is Display) {
-            val startId = Display.DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID
+            val startId = Platform.host.displayInterpolationStart
             if (values == null) values = ArrayList(1)
             if (values.none { it.id() == startId.id }) values.add(SynchedEntityData.DataValue.create(startId, 0))
         }

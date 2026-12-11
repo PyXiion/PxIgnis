@@ -1,5 +1,6 @@
 package ru.pyxiion.ignis.api.wrapper
 
+import ru.pyxiion.ignis.Platform
 import ru.pyxiion.ignis.wrapObject
 import com.mojang.brigadier.StringReader
 import com.mojang.brigadier.exceptions.CommandSyntaxException
@@ -54,10 +55,14 @@ import java.util.*
 object WorldWrap {
 
     fun wrap(world: ServerLevel): LuaValue {
-        return wrapObject(MetaTableRegistry.WORLD, "world", world)
+        val table = wrapObject(MetaTableRegistry.WORLD, "world", world)
+        ru.pyxiion.ignis.api.RuntimeWorlds.track(world, table)
+        return table
     }
 
     private val BUILT = metaTable<ServerLevel> {
+        prop("id") { LuaValue.valueOf(dimension().identifier().toString()) }
+        method("close") { args -> ru.pyxiion.ignis.api.RuntimeWorlds.close(args.arg1()) }
         prop("name") { LuaValue.valueOf(dimension().identifier().path) }
         prop(
             "time",
@@ -121,8 +126,8 @@ object WorldWrap {
             entity.setPos(pos.x, pos.y, pos.z)
             entity.text = Component.literal(text)
             entity.billboardConstraints = Display.BillboardConstraints.CENTER
-            entity.backgroundColor = HologramDefaults.BACKGROUND
-            entity.lineWidth = HologramDefaults.LINE_WIDTH
+            Platform.host.setDisplayBackground(entity, HologramDefaults.BACKGROUND)
+            Platform.host.setDisplayLineWidth(entity, HologramDefaults.LINE_WIDTH)
 
             // Registered before it is added: ENTITY_LOAD discards tagged displays this runtime does not know.
             val hologram = HologramManager.create(entity)

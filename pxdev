@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -689,15 +691,37 @@ def listening_state(port: int) -> bool | None:
     return None if not found else not non_loopback
 
 
-def read_log(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+def seek_log_tail(handle, lines: int) -> None:
+    """Position a binary log at the first of its last N newline-delimited lines."""
+    end = handle.seek(0, os.SEEK_END)
+    offset = end
+    remaining = lines
+    while offset:
+        start = max(0, offset - 65536)
+        handle.seek(start)
+        block = handle.read(offset - start)
+        index = len(block)
+        if offset == end and block.endswith(b"\n"):
+            index -= 1
+        while (index := block.rfind(b"\n", 0, index)) >= 0:
+            remaining -= 1
+            if remaining == 0:
+                handle.seek(start + index + 1)
+                return
+        offset = start
+    handle.seek(0)
 
 
 def log_tail(path: Path, lines: int = 60) -> str:
-    return "\n".join(read_log(path).splitlines()[-lines:])[-8000:]
+    try:
+        with path.open("rb") as handle:
+            seek_log_tail(handle, lines)
+            start = handle.tell()
+            end = handle.seek(0, os.SEEK_END)
+            handle.seek(max(start, end - 8000))
+            return handle.read(8000).decode("utf-8", errors="replace").rstrip("\r\n")
+    except OSError:
+        return ""
 
 
 class Stream:
@@ -874,6 +898,8 @@ def loopback_ready(port: int) -> bool:
 def wait_server_ready(env: Path, rec: dict, proc, log_path: Path, port: int, timeout: float) -> dict:
     deadline = time.monotonic() + timeout
     done = False
+    log_offset = 0
+    overlap = b""
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise PxdevError(
@@ -881,11 +907,25 @@ def wait_server_ready(env: Path, rec: dict, proc, log_path: Path, port: int, tim
                 "startup_failed",
                 1,
             )
-        text = read_log(log_path)
-        if "You need to agree to the EULA" in text:
-            raise PxdevError("the Minecraft EULA has not been accepted", "eula_required")
-        if "Done (" in text:
-            done = True
+        if not done:
+            try:
+                with log_path.open("rb") as log:
+                    log.seek(log_offset)
+                    # Bound work per poll and retain enough bytes for a split marker.
+                    for _ in range(16):
+                        chunk = log.read(65536)
+                        if not chunk:
+                            break
+                        log_offset += len(chunk)
+                        window = overlap + chunk
+                        if b"You need to agree to the EULA" in window:
+                            raise PxdevError("the Minecraft EULA has not been accepted", "eula_required")
+                        if b"Done (" in window:
+                            done = True
+                            break
+                        overlap = window[-32:]
+            except FileNotFoundError:
+                pass
         if done and loopback_ready(port) and Path(rec["home_socket"]).exists():
             try:
                 reply, _ = home_call(env, rec["name"], {"op": "status"}, 2.0)
@@ -1284,6 +1324,40 @@ def wait_client_ready(env: Path, name: str, proc, log_path: Path, timeout: float
     )
 
 
+def stage_resource_pack(source: Path, game_dir: Path) -> dict:
+    # Copy into this instance only. The content-addressed ID lets the bridge
+    # distinguish this exact staging operation from a previous pack selection.
+    folder = game_dir / "resourcepacks"
+    folder.mkdir(exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".pxdev-pack-", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as out, source.expanduser().open("rb") as inp:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: inp.read(MIB), b""):
+                digest.update(chunk)
+                out.write(chunk)
+        try:
+            with zipfile.ZipFile(tmp) as pack:
+                meta = pack.getinfo("pack.mcmeta")
+                assert meta.file_size <= 256 * 1024
+                assert isinstance(json.loads(pack.read(meta))["pack"], dict)
+        except (KeyError, ValueError, AssertionError, zipfile.BadZipFile):
+            raise PxdevError("expected a resource ZIP with a valid pack.mcmeta", "invalid_resource_pack") from None
+        name = "pxdev-" + digest.hexdigest() + ".zip"
+        destination = folder / name
+        os.replace(tmp, destination)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    pack_id = "file/" + name
+    options = game_dir / "options.txt"
+    previous = options.read_text() if options.exists() else ""
+    lines = [line for line in previous.splitlines()
+             if not line.startswith(("resourcePacks:", "incompatibleResourcePacks:"))]
+    options.write_text("\n".join(lines + ["resourcePacks:" + json.dumps(["vanilla", pack_id]),
+                                           "incompatibleResourcePacks:[]"]) + "\n")
+    return {"id": pack_id, "path": str(destination), "sha256": digest.hexdigest()}
+
+
 def client_start(args, env: Path) -> int:
     target = args.target
     require_target_properties(
@@ -1315,6 +1389,8 @@ def client_start(args, env: Path) -> int:
     write_pxignis_config(game_dir / "config" / "pxignis.json", scripts_root)
     if not args.headless and not os.environ.get("DISPLAY"):
         raise PxdevError("no DISPLAY; pass --headless for a private virtual display", "invalid_display")
+    staged_pack = (stage_resource_pack(Path(args.resource_pack), game_dir)
+                   if args.resource_pack else None)
     script = gradle_launch(env, name, target, idir)
     log_path = idir / "client.log"
     child_env = os.environ.copy()
@@ -1375,6 +1451,17 @@ def client_start(args, env: Path) -> int:
             raise PxdevError(
                 f"client launched target {status.get('target')}, expected {target}", "invalid_target", 1
             )
+        if staged_pack is not None:
+            active = status.get("active_resource_packs")
+            staged_pack["verification"] = "active_client_resource_manager" if (
+                isinstance(active, list) and staged_pack["id"] in active
+            ) else "not_active"
+            rec["resource_pack"] = staged_pack
+            if staged_pack["verification"] == "not_active":
+                raise PxdevError(
+                    f"staged {staged_pack['id']} but client reports active packs {active!r}",
+                    "resource_pack_not_active", 1,
+                )
         rec["state"] = str(status.get("state", "ready"))
         rec["ready"] = True
         for key in ("integrated", "host", "port", "player_uuid", "dimension", "screen"):
@@ -1584,10 +1671,15 @@ def refresh_instance(env: Path, rec: dict) -> dict:
     alive = owned(rec)
     out["pid"] = rec.get("pid") if alive else None
     if not alive:
+        out["ready"] = False
         if rec.get("state") not in ("failed", "stopped"):
             out["state"] = "stopped"
         return out
-    if rec.get("kind") == "server" or Path(rec.get("home_socket") or "").exists():
+    # Persisted lifecycle state is not an observation of the live endpoints.
+    out["last_known_state"] = rec.get("state")
+    out["state"] = "unknown"
+    out["ready"] = None
+    if rec.get("kind") == "server" or Path(rec.get("home_socket") or "").is_socket():
         try:
             reply, _ = home_call(env, rec["name"], {"op": "status"}, 2.0)
         except PxdevError:
@@ -1609,8 +1701,10 @@ def refresh_instance(env: Path, rec: dict) -> dict:
                 ):
                     if key in reply:
                         out[key] = reply[key]
-                if rec.get("kind") == "server" and reply.get("port"):
-                    out["game_port"] = reply["port"]
+                if rec.get("kind") == "server":
+                    out["ready"] = reply.get("state") == "ready"
+                    if reply.get("port"):
+                        out["game_port"] = reply["port"]
             else:
                 out["home_status"] = reply.get("status")
                 out["home_error"] = reply.get("error")
@@ -1659,14 +1753,20 @@ def cmd_logs(args, env: Path) -> int:
     rec = find_instance(env, args.name)
     path = Path(rec["log"])
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with path.open("rb") as raw:
+            if not args.all:
+                seek_log_tail(raw, args.lines)
+            with io.TextIOWrapper(raw, encoding="utf-8", errors="replace") as handle:
+                last = ""
+                while chunk := handle.read(65536):
+                    sys.stdout.write(chunk)
+                    last = chunk[-1]
+                if last and last != "\n":
+                    sys.stdout.write("\n")
+    except BrokenPipeError:
+        raise
     except OSError as exc:
         raise PxdevError(f"cannot read log {path}: {exc}", "invalid_log") from None
-    if not args.all:
-        text = "\n".join(text.splitlines()[-args.lines:])
-    sys.stdout.write(text)
-    if text and not text.endswith("\n"):
-        sys.stdout.write("\n")
     return 0
 
 
@@ -1762,6 +1862,129 @@ def cmd_run(args, env: Path) -> int:
     return 0 if reply.get("ok") and reply.get("status") == "ok" else 1
 
 
+def load_scenario(path: Path) -> list[dict]:
+    try:
+        config = json.loads(path.read_text())
+        assert isinstance(config, dict) and isinstance(config["steps"], list) and config["steps"]
+        seen = set()
+        for step in config["steps"]:
+            assert isinstance(step, dict) and isinstance(step["name"], str)
+            assert step["name"] and step["name"] not in seen
+            seen.add(step["name"])
+            step.setdefault("timeout_ms", 5000)
+            step.setdefault("poll_ms", 100)
+            assert type(step["timeout_ms"]) is int and 1 <= step["timeout_ms"] <= 600_000
+            assert type(step["poll_ms"]) is int and 10 <= step["poll_ms"] <= 10_000
+            if "client" in step:
+                validate_name(step["client"])
+            for key in ("input", "check"):
+                if key == "input" and key not in step:
+                    continue
+                assert isinstance(step[key], str)
+                source = path.parent / step[key]
+                assert source.stat().st_size <= 900 * 1024
+                step[key] = (str(source), source.read_text(encoding="utf-8"))
+        return config["steps"]
+    except (AssertionError, OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
+        raise PxdevError(f"invalid scenario {path}: {exc or 'invalid step fields'}", "invalid_scenario") from None
+
+
+def cmd_scenario(args, env: Path) -> int:
+    steps = load_scenario(Path(args.file).expanduser().absolute())
+    name = require_home(env, args.home)["name"]
+    artifacts = artifact_dir(env, args.artifacts) / ("scenario-" + secrets.token_hex(6))
+    receipts = []
+    status, _ = home_call(env, name, {"op": "status"}, 5.0)
+    generation = status.get("session_token")
+    if not status.get("ok") or not isinstance(generation, str) or not generation:
+        raise PxdevError("cannot pin the home generation before running the scenario",
+                         "generation_unavailable", 1)
+
+    def submit(source, limit, *, pinned=True):
+        label, code = source
+        reply, blobs = home_call(env, name, {
+            "op": "submit", "source": code, "name": label,
+            "session": None, "session_token": generation if pinned else None,
+            "timeout_ms": max(1, int(limit * 1000)),
+        }, limit)
+        return format_result(reply, blobs, artifacts)
+
+    def generation_changed(reply):
+        observed = reply.get("session_token")
+        return (reply.get("status") == "stale_session"
+                or (observed is not None and observed != generation)
+                or (ok(reply) and observed != generation))
+
+    def reject_generation(receipt, reply):
+        receipt["status"] = "generation_changed"
+        receipt["generation"] = {"expected": generation, "observed": reply.get("session_token")}
+
+    def ok(reply):
+        return reply.get("ok") is True and reply.get("status") == "ok"
+
+    def collect_logs(client):
+        logs = {}
+        for inst in dict.fromkeys([name] + ([client] if client else [])):
+            try:
+                logs[inst] = log_tail(Path(find_instance(env, inst)["log"]), 40)[-24_000:]
+            except (OSError, PxdevError, KeyError) as exc:
+                logs[inst] = {"error": str(exc)}
+        return logs
+
+    for step in steps:
+        began = time.monotonic()
+        deadline = began + step["timeout_ms"] / 1000
+        def remaining():
+            return deadline - time.monotonic()
+
+        receipt = {"name": step["name"], "attempts": 0, "status": "timeout"}
+        receipts.append(receipt)
+        try:
+            if "input" in step:
+                receipt["input"] = submit(step["input"], max(.001, remaining()))
+                if generation_changed(receipt["input"]):
+                    reject_generation(receipt, receipt["input"])
+                elif not ok(receipt["input"]):
+                    receipt["status"] = "input_failed"
+            while receipt["status"] == "timeout" and remaining() > 0:
+                receipt["attempts"] += 1
+                reply = submit(step["check"], remaining())
+                receipt["last_check"] = reply
+                if generation_changed(reply):
+                    reject_generation(receipt, reply)
+                    break
+                if not ok(reply):
+                    receipt["status"] = "check_failed"
+                    break
+                values = reply.get("values", [])
+                if not values or type(values[0]) is not bool:
+                    receipt["status"] = "invalid_check_result"
+                    break
+                if values[0]:
+                    if remaining() >= 0:
+                        receipt["status"] = "passed"
+                    break
+                time.sleep(max(0, min(remaining(), step["poll_ms"] / 1000)))
+        except (PxdevError, OSError) as exc:
+            receipt["transport_error"] = str(exc)
+            if remaining() > 0:
+                receipt["status"] = "transport_failed"
+        receipt["elapsed_ms"] = round((time.monotonic() - began) * 1000)
+        if receipt["status"] != "passed":
+            client = step.get("client")
+            if client:
+                try:
+                    code = 'local c = assert(require("ext:pxdev").clients[' + json.dumps(client) + ']); local v = c:observe(); return v.image'
+                    receipt["failure_observation"] = submit(("<scenario failure observation>", code), 5.0, pinned=False)
+                except (PxdevError, OSError) as exc:
+                    receipt["failure_observation"] = {"error": str(exc)}
+            receipt["logs"] = collect_logs(client)
+            emit({"ok": False, "status": receipt["status"], "session_token": generation, "steps": receipts})
+            return 1
+    emit({"ok": True, "status": "passed", "session_token": generation, "steps": receipts})
+    return 0
+
+
 def cmd_reload(args, env: Path) -> int:
     rec = require_home(env, args.home)
     reply, blobs = home_call(env, rec["name"], {"op": "reload"}, RELOAD_TIMEOUT)
@@ -1772,8 +1995,9 @@ def cmd_reload(args, env: Path) -> int:
 def cmd_repl(args, env: Path) -> int:
     timeout_ms = validate_timeout(args.timeout_ms, 600_000)
     rec = require_home(env, args.home)
-    session = "repl"
-    session_token = args.session or None
+    session = validate_name(args.workspace, "workspace")
+    session_token = args.if_generation or None
+    failed = False
     cursor = None
     sequence = 0
     interactive = sys.stdin.isatty()
@@ -1786,12 +2010,12 @@ def cmd_repl(args, env: Path) -> int:
             print(file=sys.stderr)
             line = ":quit\n"
         if not line:
-            return 0
+            return int(failed and not interactive)
         line = line.rstrip("\n")
         if not line.strip():
             continue
         if line.strip() in (":quit", ":exit"):
-            return 0
+            return int(failed and not interactive)
         if line.startswith(":"):
             command = line.strip()
             if command == ":status":
@@ -1853,6 +2077,7 @@ def cmd_repl(args, env: Path) -> int:
         if reply.get("diagnostics_cursor") is not None:
             cursor = reply["diagnostics_cursor"]
         emit(format_result(reply, blobs, artifact_dir(env, args.artifacts)))
+        failed |= not (reply.get("ok") and reply.get("status") == "ok")
         if interactive and reply.get("output"):
             sys.stderr.write(reply["output"])
             if not reply["output"].endswith("\n"):
@@ -1907,6 +2132,8 @@ def build_parser() -> argparse.ArgumentParser:
     client_start_parser.add_argument("--target", required=True, choices=available_targets())
     client_start_parser.add_argument("--headless", action="store_true", help="use a private Xvfb display")
     client_start_parser.add_argument("--scripts", help="project script root to stage into the environment")
+    client_start_parser.add_argument("--resource-pack", metavar="ZIP",
+                                     help="stage one private pack and require it to be active at startup")
     client_start_parser.add_argument("--timeout-ms", type=int, default=int(CLIENT_TIMEOUT * 1000))
     client_start_parser.set_defaults(func=client_start, needs_env=True)
     client_stop_parser = client_sub.add_parser("stop", help="stop a client instance")
@@ -1943,9 +2170,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--artifacts", help="directory for images returned by the chunk")
     run.add_argument("file")
     run.set_defaults(func=cmd_run, needs_env=True)
+    scenario = sub.add_parser("scenario", help="run client inputs and confirm server effects before a deadline")
+    scenario.add_argument("--home", required=True)
+    scenario.add_argument("--artifacts", metavar="DIR")
+    scenario.add_argument("file", help="JSON manifest with named Lua input and check chunks")
+    scenario.set_defaults(func=cmd_scenario, needs_env=True)
+
     repl = sub.add_parser("repl", help="attach an interactive workbench session")
     repl.add_argument("--home", required=True)
-    repl.add_argument("--session", help="existing REPL session token")
+    repl.add_argument("--workspace", default="repl", help="persistent Lua namespace (default: repl)")
+    repl.add_argument("--if-generation", "--session", dest="if_generation", help="require this home runtime generation")
     repl.add_argument("--timeout-ms", type=int, default=60000)
     repl.add_argument("--artifacts", help="directory for images returned by submissions")
     repl.set_defaults(func=cmd_repl, needs_env=True)

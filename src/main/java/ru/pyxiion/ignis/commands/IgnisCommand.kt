@@ -3,7 +3,7 @@ package ru.pyxiion.ignis.commands
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
-import me.lucko.fabric.api.permissions.v0.Permissions
+import ru.pyxiion.ignis.Platform
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -20,7 +20,7 @@ object IgnisCommand {
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
         dispatcher.register(
             Commands.literal("ignis")
-                .requires(Permissions.require(PERM, 4))
+                .requires { Platform.host.checkPermission(it, PERM, 4) }
                 .then(Commands.literal("reload").executes { ctx -> withRuntime(ctx) { reload(ctx, it) } })
                 .then(Commands.literal("status").executes { ctx -> withRuntime(ctx) { status(ctx, it) } })
                 .then(
@@ -31,7 +31,7 @@ object IgnisCommand {
                 )
                 .then(
                     Commands.literal("eval")
-                        .requires(Permissions.require(PERM_EVAL, 4))
+                        .requires { Platform.host.checkPermission(it, PERM_EVAL, 4) }
                         .then(
                             Commands.argument("code", StringArgumentType.greedyString())
                                 .executes { ctx -> withRuntime(ctx) { eval(ctx, it) } }
@@ -50,7 +50,7 @@ object IgnisCommand {
     }
 
     private fun reply(ctx: CommandContext<CommandSourceStack>, text: String, color: ChatFormatting = ChatFormatting.WHITE) {
-        ctx.source.sendSuccess({ Component.literal(text).withStyle(color) }, false)
+        ctx.source.sendSuccess(java.util.function.Supplier { Component.literal(text).withStyle(color) }, false)
     }
 
     private fun reload(ctx: CommandContext<CommandSourceStack>, runtime: IgnisRuntime): Int {

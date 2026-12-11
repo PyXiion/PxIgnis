@@ -2,7 +2,7 @@ package ru.pyxiion.ignis
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import me.lucko.fabric.api.permissions.v0.Permissions
+import ru.pyxiion.ignis.Platform
 import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.core.Registry
 import net.minecraft.resources.Identifier
@@ -25,7 +25,7 @@ import java.util.concurrent.ExecutionException
 const val SCRIPT_PERMISSION_LEVEL = 4
 
 fun SharedSuggestionProvider.checkPermission(permission: String): Boolean =
-    Permissions.check(this, permission, SCRIPT_PERMISSION_LEVEL)
+    Platform.host.checkPermission(this, permission, SCRIPT_PERMISSION_LEVEL)
 
 /** Operator with the admin command permission level. */
 fun ServerPlayer.isAdmin(): Boolean = permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)
@@ -56,11 +56,15 @@ inline fun <R> luaGuard(f: () -> R): R = try {
     throw LuaError(e.message ?: e.toString())
 }
 
+// Avoid re-encoding the same Java strings for every wrapper construction and access.
+private val wrappedTypeKey = LuaValue.valueOf("__pxrp_type")
+@PublishedApi internal val wrappedObjectKey = LuaValue.valueOf("__pxrp_object")
+
 /** The one way to build a wrapper table: metatable, type name and the wrapped object. */
 fun wrapObject(meta: LuaTable, type: String, obj: Any): LuaTable = LuaTable().also {
     it.setmetatable(meta)
-    it.rawset("__pxrp_type", LuaValue.valueOf(type))
-    it.rawset("__pxrp_object", LuaValue.userdataOf(obj))
+    it.rawset(wrappedTypeKey, LuaValue.valueOf(type))
+    it.rawset(wrappedObjectKey, LuaValue.userdataOf(obj))
 }
 
 class KotlinZeroArgBridge(private val f: () -> LuaValue) : ZeroArgFunction() {
@@ -181,11 +185,11 @@ fun LuaValue?.asFunction(): LuaFunction? = this?.takeIf { it.isfunction() } as L
 inline fun <reified T> LuaValue?.asObject(): T? = this?.takeIf { it.isuserdata(T::class.java) }?.touserdata() as T?
 
 inline fun <reified T> LuaValue.unwrap(): T =
-    checktable().rawget("__pxrp_object").checkuserdata() as T
+    checktable().rawget(wrappedObjectKey).checkuserdata() as T
 
 inline fun <reified T> LuaValue.unwrapOrNull(): T? {
     if (!istable()) return null
-    val obj = checktable().rawget("__pxrp_object")
+    val obj = checktable().rawget(wrappedObjectKey)
     return if (obj.isuserdata()) obj.checkuserdata() as? T else null
 }
 

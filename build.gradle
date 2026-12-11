@@ -59,6 +59,17 @@ loom {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://maven.nucleoid.xyz/'; content { includeGroup 'xyz.nucleoid' } }
+}
+
+// The bundled plugins resolve the core's dependency graph with their own repositories.
+configure([project, project(':plugins:voice'), project(':plugins:mapcanvas')]) {
+    repositories {
+        maven {
+            url = 'https://maven.nucleoid.xyz/'
+            content { includeGroup 'xyz.nucleoid' }
+        }
+    }
 }
 
 // Dev server (`runServer`): the bundled plugins load next to the core, like the jars of a real install.
@@ -84,6 +95,7 @@ dependencies {
     }
     // Unobfuscated (26.x) Loom has no mod* configurations: plain `implementation` is enough.
     def modImpl = obfuscated ? 'modImplementation' : 'implementation'
+    add(modImpl, "xyz.nucleoid:fantasy:${project.fantasy_version}")
     add(modImpl, "net.fabricmc:fabric-loader:${project.loader_version}")
     add(modImpl, "net.fabricmc:fabric-language-kotlin:${project.flk_version}")
 
@@ -156,9 +168,9 @@ if (project.hasProperty('devRunDir')) {
 
 sourceSets {
     main {
-        kotlin.srcDirs = ["src/version-${buildTarget}/kotlin", "src/main/java"]
-        java.srcDirs += "src/version-${buildTarget}/java"
-        resources.srcDirs += "src/version-${buildTarget}/resources"
+        kotlin.srcDirs = ["src/version-${buildTarget}/kotlin", "src/version-${buildTarget}/fabric", "src/main/java", "src/fabric/kotlin", "src/fabric/java"]
+        java.srcDirs += ["src/version-${buildTarget}/java", "src/fabric/java"]
+        resources.srcDirs += ["src/version-${buildTarget}/resources", "src/fabric/resources"]
     }
 }
 

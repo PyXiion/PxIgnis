@@ -272,6 +272,14 @@ local DisplayLib = {}
 ---@return {upper:Quat,lower:Quat,finish:{x:number,y:number,z:number},elbow:{x:number,y:number,z:number},clamped:boolean}
 function DisplayLib.solveTwoBone(firstOffset, secondOffset, target, pole) end
 
+---Pure two-link IK. Target and pole are points relative to the first joint and use the same frame as the offsets.
+---@param firstOffset Vec3Like
+---@param secondOffset Vec3Like
+---@param target Vec3Like
+---@param pole? Vec3Like
+---@return {upper:Quat,lower:Quat,finish:{x:number,y:number,z:number},elbow:{x:number,y:number,z:number},clamped:boolean}
+function DisplayLib.solveTwoBone(firstOffset, secondOffset, target, pole) end
+
 ---@param world World
 ---@param pos Vec|Vec3Like
 ---@param item string|table|Item

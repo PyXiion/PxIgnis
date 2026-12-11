@@ -1,0 +1,5 @@
+name: PxIgnis
+version: '0.20.0-paper-dev'
+main: ru.pyxiion.ignis.PaperIgnis
+api-version: '26.3'
+description: PxIgnis development Paper adapter

@@ -54,10 +54,19 @@
 ---@field wrap? Ui3dProp<boolean>      -- word-wrap a plain `text` to the width the parent gives (not text with icons)
 ---@field maxLines? Ui3dProp<integer>  -- with `wrap`: cut after this many lines, the last ends with "…"
 
+---Accepted panel input. Main-hand use and attack are distinct; off-hand use never fires a widget.
+---@class Ui3dInputEvent
+---@field action "use"|"attack"
+---@field hand? "main"          -- absent on attack; the vanilla packet has no hand field
+---@field hit Vec3Like          -- actual ray/plane point, in world coordinates
+---@field distance number       -- from the player's eye to hit in blocks
+---@field x number              -- panel coordinate from the left in blocks
+---@field y number              -- panel coordinate from the top in blocks
+
 ---@class Ui3dButtonProps : Ui3dLabelProps
 ---@field bg? Ui3dProp<integer>
 ---@field disabled? Ui3dProp<boolean>
----@field onClick? fun(player: Player)
+---@field onClick? fun(player: Player, event: Ui3dInputEvent)
 
 ---@class Ui3dBarProps : Ui3dCommon
 ---@field [1]? Ui3dProp<number>
@@ -69,7 +78,7 @@
 ---@field [1]? Ref<boolean>|boolean
 ---@field value? Ref<boolean>|Ui3dProp<boolean>
 ---@field disabled? Ui3dProp<boolean>
----@field onChange? fun(value: boolean, player: Player)
+---@field onChange? fun(value: boolean, player: Player, event: Ui3dInputEvent)
 ---@field bg? Ui3dProp<integer>        -- track colour while off
 ---@field on? Ui3dProp<integer>        -- track colour while on
 ---@field fg? Ui3dProp<integer>        -- knob
@@ -109,6 +118,7 @@
 ---@field theme? table<string, Ui3dStyle>|{icons: table<string, Ui3dIconDef>}  -- plus `icons` by name
 ---@field reach? number            -- hover/click distance (default 8)
 ---@field range? number            -- per-player panels: players within this distance get a tree (default 24)
+---@field input? "both"|"use"|"attack" -- accepted widget input (default "both"), off-hand use is always ignored
 
 ---@class Ui3dWidget
 ---@field id? string
@@ -129,6 +139,12 @@ local Ui3dPanel = {}
 ---@param player? Player
 ---@return Ui3dWidget|nil
 function Ui3dPanel:get(id, player) end
+
+---Returns a snapshot of the resolved frame (even for natural-size panels).
+---A per-player panel needs the player; nil if its instance does not exist.
+---@param player? Player
+---@return Ui3dFrame|nil
+function Ui3dPanel:frame(player) end
 
 ---Removes every display and disconnects every binding.
 function Ui3dPanel:remove() end
